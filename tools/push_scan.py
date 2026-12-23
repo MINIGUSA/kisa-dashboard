@@ -39,7 +39,7 @@ def main():
     ap.add_argument("server", help="서버 이름 (예: lab2)")
     ap.add_argument("file", nargs="?", help="scan --json 결과 파일")
     ap.add_argument("--run", action="store_true", help="지금 점검을 실행해서 올린다")
-    ap.add_argument("--repo", default=env("KISA_REPO", r"D:\01.Study\02.KISA-CIIP"), help="점검 도구 폴더")
+    ap.add_argument("--repo", default=env("KISA_REPO", os.path.dirname(HERE)), help="점검 도구 폴더 (기본: 이 프로젝트의 위 폴더)")
     a = ap.parse_args()
 
     url, token = env("KISA_DASH_URL"), env("API_TOKEN")

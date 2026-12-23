@@ -1,6 +1,6 @@
 # KISA 점검 결과 대시보드
 
-KISA 서버 취약점 점검 도구(`D:\01.Study\02.KISA-CIIP`)의 결과(JSON)를 받아 저장하고,
+KISA 서버 취약점 점검 도구(이 폴더의 위 폴더, `D:\01.Study\02.KISA-CIIP`)의 결과(JSON)를 받아 저장하고,
 서버별 현황과 직전 점검 대비 변화를 웹으로 보여 주는 서비스. 컨테이너 2개(웹 + DB)로 구성한다.
 
 DevOps 공부에서 "계속 배포하고 고쳐 나갈 서비스"로 쓰려고 만들었다. 2026-12-20 에 lab2 에 처음 배포(v0.1.0).
@@ -26,7 +26,7 @@ PC (점검 도구) ──scan JSON──▶ web (FastAPI, 8081) ──▶ db (Po
 ## 쓰는 법 (PC, PowerShell)
 
 ```powershell
-cd D:\01.Study\05.KISA-Dashboard
+cd D:\01.Study\02.KISA-CIIP\dashboard
 python tools\push_scan.py lab2 --run          # lab2 를 지금 점검해서 올린다
 python tools\push_scan.py lab2 scan.json      # 저장해 둔 결과 파일을 올린다
 ```
