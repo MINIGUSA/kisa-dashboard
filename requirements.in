@@ -1,0 +1,5 @@
+# 직접 쓰는 패키지. 실제 설치는 버전이 고정된 requirements.txt 로 한다(재현 가능한 빌드).
+fastapi
+uvicorn
+jinja2
+psycopg[binary]

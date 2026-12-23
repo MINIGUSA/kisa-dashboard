@@ -1,0 +1,192 @@
+{
+ "tool": "kisa-unix",
+ "version": "0.5.0",
+ "host": "sample-host",
+ "os": "Rocky Linux 9",
+ "kernel": "5.14",
+ "run_as_root": true,
+ "started_at": "2026-01-02T09:00:00+0900",
+ "finished_at": "2026-01-02T09:00:10+0900",
+ "items": [
+  {
+   "id": "U-01",
+   "title": "시험 항목 1",
+   "category": "계정관리",
+   "severity": "상",
+   "guide_ref": "sample",
+   "result": "양호",
+   "reason": "시험용 사유 <b>태그는 그대로 글자로 보여야 한다</b>",
+   "fixable": false,
+   "evidence": [
+    {
+     "cmd": "echo sample",
+     "exit": 0,
+     "stdout": "sample",
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "id": "U-02",
+   "title": "시험 항목 2",
+   "category": "계정관리",
+   "severity": "상",
+   "guide_ref": "sample",
+   "result": "양호",
+   "reason": "시험용 사유 <b>태그는 그대로 글자로 보여야 한다</b>",
+   "fixable": false,
+   "evidence": [
+    {
+     "cmd": "echo sample",
+     "exit": 0,
+     "stdout": "sample",
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "id": "U-03",
+   "title": "시험 항목 3",
+   "category": "계정관리",
+   "severity": "상",
+   "guide_ref": "sample",
+   "result": "양호",
+   "reason": "시험용 사유 <b>태그는 그대로 글자로 보여야 한다</b>",
+   "fixable": false,
+   "evidence": [
+    {
+     "cmd": "echo sample",
+     "exit": 0,
+     "stdout": "sample",
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "id": "U-04",
+   "title": "시험 항목 4",
+   "category": "계정관리",
+   "severity": "상",
+   "guide_ref": "sample",
+   "result": "양호",
+   "reason": "시험용 사유 <b>태그는 그대로 글자로 보여야 한다</b>",
+   "fixable": false,
+   "evidence": [
+    {
+     "cmd": "echo sample",
+     "exit": 0,
+     "stdout": "sample",
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "id": "U-05",
+   "title": "시험 항목 5",
+   "category": "계정관리",
+   "severity": "상",
+   "guide_ref": "sample",
+   "result": "양호",
+   "reason": "시험용 사유 <b>태그는 그대로 글자로 보여야 한다</b>",
+   "fixable": false,
+   "evidence": [
+    {
+     "cmd": "echo sample",
+     "exit": 0,
+     "stdout": "sample",
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "id": "U-06",
+   "title": "시험 항목 6",
+   "category": "계정관리",
+   "severity": "상",
+   "guide_ref": "sample",
+   "result": "양호",
+   "reason": "시험용 사유 <b>태그는 그대로 글자로 보여야 한다</b>",
+   "fixable": true,
+   "evidence": [
+    {
+     "cmd": "echo sample",
+     "exit": 0,
+     "stdout": "sample",
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "id": "U-07",
+   "title": "시험 항목 7",
+   "category": "계정관리",
+   "severity": "상",
+   "guide_ref": "sample",
+   "result": "취약",
+   "reason": "시험용 사유 <b>태그는 그대로 글자로 보여야 한다</b>",
+   "fixable": true,
+   "evidence": [
+    {
+     "cmd": "echo sample",
+     "exit": 0,
+     "stdout": "sample",
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "id": "U-08",
+   "title": "시험 항목 8",
+   "category": "계정관리",
+   "severity": "상",
+   "guide_ref": "sample",
+   "result": "수동확인",
+   "reason": "시험용 사유 <b>태그는 그대로 글자로 보여야 한다</b>",
+   "fixable": false,
+   "evidence": [
+    {
+     "cmd": "echo sample",
+     "exit": 0,
+     "stdout": "sample",
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "id": "U-09",
+   "title": "시험 항목 9",
+   "category": "계정관리",
+   "severity": "상",
+   "guide_ref": "sample",
+   "result": "해당없음",
+   "reason": "시험용 사유 <b>태그는 그대로 글자로 보여야 한다</b>",
+   "fixable": false,
+   "evidence": [
+    {
+     "cmd": "echo sample",
+     "exit": 0,
+     "stdout": "sample",
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "id": "U-10",
+   "title": "시험 항목 10",
+   "category": "계정관리",
+   "severity": "상",
+   "guide_ref": "sample",
+   "result": "양호",
+   "reason": "시험용 사유 <b>태그는 그대로 글자로 보여야 한다</b>",
+   "fixable": false,
+   "evidence": [
+    {
+     "cmd": "echo sample",
+     "exit": 0,
+     "stdout": "sample",
+     "stderr": ""
+    }
+   ]
+  }
+ ]
+}

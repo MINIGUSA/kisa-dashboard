@@ -1,0 +1,10 @@
+{% macro counts(c, scan_id=None, active="") %}
+<div class="counts">
+{% for r in RESULTS %}
+  {% if scan_id %}<a class="pill r-{{ loop.index }}{% if active == r %} on{% endif %}" href="/scans/{{ scan_id }}?result={{ r }}">{{ r }} <b>{{ c[r] }}</b></a>
+  {% else %}<span class="pill r-{{ loop.index }}">{{ r }} <b>{{ c[r] }}</b></span>{% endif %}
+{% endfor %}
+</div>
+{% endmacro %}
+{% macro badge(r) %}<span class="pill r-{{ RESULTS.index(r) + 1 }}">{{ r }}</span>{% endmacro %}
+{% macro when(t) %}{{ t.astimezone().strftime("%Y-%m-%d %H:%M") if t else "-" }}{% endmacro %}

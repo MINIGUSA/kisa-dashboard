@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% from "_counts.html" import counts, badge, when %}
+{% block title %}{{ scan.server }} {{ when(scan.started_at) }} — KISA 점검 현황{% endblock %}
+{% block body %}
+<p class="crumb"><a href="/">서버</a> / <a href="/servers/{{ scan.server }}">{{ scan.server }}</a> / {{ when(scan.started_at) }}</p>
+<h1>{{ scan.server }} <small>{{ when(scan.started_at) }} 점검</small></h1>
+{{ counts(scan.counts, scan.id, filter) }}
+{% if filter %}<p><a href="/scans/{{ scan.id }}">필터 해제</a></p>{% endif %}
+<table>
+<tr><th>항목</th><th>중요도</th><th>이름</th><th>판정</th><th>사유와 근거</th></tr>
+{% for r in rows %}
+<tr>
+  <td>{{ r.item_id }}</td><td>{{ r.severity }}</td>
+  <td>{{ r.title }}<br><small>{{ r.category }}{% if r.fixable %} · 자동 조치 가능{% endif %}</small></td>
+  <td>{{ badge(r.result) }}{% if r.item_id in changed %}<br><small>이전: {{ changed[r.item_id] or "없음" }}</small>{% endif %}</td>
+  <td>{{ r.reason }}
+    {% if r.evidence %}<details><summary>근거 {{ r.evidence|length }}건</summary>
+    {% for e in r.evidence %}<pre>{% if e.cmd %}$ {{ e.cmd }}{% if e.exit is defined %}   (exit {{ e.exit }}){% endif %}
+{% endif %}{{ e.stdout or e.note or "" }}{% if e.stderr %}
+{{ e.stderr }}{% endif %}</pre>{% endfor %}
+    </details>{% endif %}
+  </td>
+</tr>
+{% endfor %}
+</table>
+{% endblock %}

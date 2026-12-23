@@ -1,0 +1,53 @@
+# KISA 점검 결과 대시보드: 웹(FastAPI) + DB(PostgreSQL)
+# 실행:  docker compose up -d      중지:  docker compose down      (DB 데이터는 볼륨 db_data 에 남는다)
+# 비밀값은 이 파일에 쓰지 않는다. 같은 폴더의 .env 에서 읽는다(.env.example 참고).
+services:
+  web:
+    image: localhost:5000/kisa-dashboard:${APP_VERSION:-0.1.0}
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-0.1.0}
+    container_name: ${NAME_PREFIX:-kisa-dashboard}
+    environment:
+      DB_HOST: db
+      DB_NAME: kisa
+      DB_USER: kisa
+      DB_PASSWORD: ${DB_PASSWORD:?.env 에 DB_PASSWORD 가 필요합니다}
+      API_TOKEN: ${API_TOKEN:?.env 에 API_TOKEN 이 필요합니다}
+    ports:
+      - "${WEB_PORT:-8081}:8000"     # CI 에서는 다른 포트·이름으로 띄워 운영 중인 것과 겹치지 않게 한다
+    depends_on:
+      db:
+        condition: service_healthy     # DB 가 준비된 뒤에 웹을 시작한다
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  db:
+    image: postgres:17-alpine
+    container_name: ${NAME_PREFIX:-kisa-dashboard}-db
+    environment:
+      POSTGRES_DB: kisa
+      POSTGRES_USER: kisa
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?.env 에 DB_PASSWORD 가 필요합니다}
+      TZ: Asia/Seoul
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    # ports 없음: DB 는 서버 밖은 물론 서버의 다른 프로그램에도 열지 않고, 같은 compose 네트워크의 web 만 접속한다
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kisa -d kisa"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  db_data:

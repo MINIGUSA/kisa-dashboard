@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# 통합 시험: 이미지를 빌드하고 웹+DB 를 실제로 띄운 뒤, 올리기·조회·인증 거부를 확인하고 정리한다.
+# 운영 중인 것과 겹치지 않게 이름(ci-*)·포트(18081)·프로젝트(-p ci)를 따로 쓴다.
+#   사용:  bash tests/smoke.sh          (docker 에 sudo 가 필요하면  DOCKER="sudo docker" bash tests/smoke.sh)
+set -u
+cd "$(dirname "$0")/.."
+DOCKER=${DOCKER:-docker}
+WEB_PORT=18081
+API_TOKEN=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+# 설정은 환경 변수가 아니라 임시 파일로 넘긴다. sudo 는 환경 변수를 지우기 때문에, 변수로 넘기면
+# 기본값(운영 이름·포트)이 쓰여 운영 중인 컨테이너와 충돌한다.
+ENVF=$(mktemp)
+cat > "$ENVF" <<EOF
+NAME_PREFIX=ci
+WEB_PORT=$WEB_PORT
+APP_VERSION=ci
+DB_PASSWORD=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+API_TOKEN=$API_TOKEN
+EOF
+URL=http://127.0.0.1:$WEB_PORT
+C="$DOCKER compose -p ci --env-file $ENVF"
+fail=0
+ok()  { echo "  ok   $1"; }
+bad() { echo "  FAIL $1"; fail=1; }
+code() { curl -s -o /dev/null -w '%{http_code}' -m 10 "$@"; }
+expect() { local want=$1 name=$2; shift 2; local got; got=$(code "$@"); [ "$got" = "$want" ] && ok "$name ($got)" || bad "$name: $want 을 기대했는데 $got"; }
+cleanup() { $C down -v --remove-orphans >/dev/null 2>&1; rm -f "$ENVF"; }
+trap cleanup EXIT
+
+echo "[1] 빌드·실행"
+out=$($C up -d --build 2>&1) || { bad "compose up"; echo "$out" | tail -15; exit 1; }
+for i in $(seq 1 40); do [ "$(code $URL/healthz)" = 200 ] && break; sleep 2; done
+expect 200 "healthz" $URL/healthz
+[ "$($DOCKER exec ci id -u)" = 10001 ] && ok "root 가 아닌 사용자로 실행" || bad "컨테이너 사용자"
+$DOCKER exec ci sh -c 'touch /srv/x' 2>/dev/null && bad "파일시스템이 쓰기 가능" || ok "파일시스템 읽기 전용"
+
+echo "[2] 인증"
+expect 401 "토큰 없이 올리기 거부" -X POST "$URL/api/scans?server=ci" --data-binary @tests/fixtures/scan1.json
+expect 401 "틀린 토큰 거부" -X POST "$URL/api/scans?server=ci" -H "Authorization: Bearer wrong" --data-binary @tests/fixtures/scan1.json
+
+echo "[3] 올리기"
+A="Authorization: Bearer $API_TOKEN"
+expect 201 "첫 점검 올리기" -X POST "$URL/api/scans?server=ci" -H "$A" --data-binary @tests/fixtures/scan1.json
+expect 200 "같은 점검 다시 올리면 중복 저장 안 함" -X POST "$URL/api/scans?server=ci" -H "$A" --data-binary @tests/fixtures/scan1.json
+# 점검 번호는 건너뛸 수 있으므로(중복 올리기도 번호를 하나 쓴다) 응답에서 읽는다
+resp=$(curl -s -m 10 -X POST "$URL/api/scans?server=ci" -H "$A" --data-binary @tests/fixtures/scan2.json)
+SID=$(echo "$resp" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+echo "$resp" | grep -q '"created":true' && [ -n "$SID" ] && ok "둘째 점검 올리기 (#$SID)" || bad "둘째 점검 올리기: $resp"
+expect 400 "형식이 틀린 JSON 거부" -X POST "$URL/api/scans?server=ci" -H "$A" -d '{"tool":"other"}'
+expect 400 "잘못된 서버 이름 거부" -X POST "$URL/api/scans?server=a%2Fb" -H "$A" --data-binary @tests/fixtures/scan1.json
+
+echo "[4] 화면"
+expect 200 "첫 화면" $URL/
+expect 200 "서버 화면" $URL/servers/ci
+expect 404 "없는 서버" $URL/servers/none
+page=$(curl -s -m 10 $URL/servers/ci)
+echo "$page" | grep -q "U-06" && ok "직전 대비 바뀐 항목(U-06) 표시" || bad "변화 항목이 안 보임"
+scan=$(curl -s -m 10 "$URL/scans/$SID")
+echo "$scan" | grep -q "&lt;b&gt;" && ! echo "$scan" | grep -q "<b>태그" && ok "입력값 HTML 이스케이프" || bad "이스케이프 안 됨"
+curl -s -D - -o /dev/null -m 10 $URL/ | grep -qi "content-security-policy" && ok "보안 헤더" || bad "보안 헤더 없음"
+
+echo "[5] 데이터 유지"
+$C restart web >/dev/null 2>&1; for i in $(seq 1 30); do [ "$(code $URL/healthz)" = 200 ] && break; sleep 2; done
+curl -s -m 10 $URL/api/servers | grep -q '"server":"ci"' && ok "웹 재시작 후에도 기록 유지" || bad "기록이 사라짐"
+
+[ $fail = 0 ] && echo "통합 시험 통과" || { echo "통합 시험 실패"; $C logs web | tail -20; }
+exit $fail

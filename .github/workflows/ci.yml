@@ -1,0 +1,37 @@
+# 코드를 올릴 때마다: 단위 시험 → 이미지 빌드 → 웹+DB 를 실제로 띄워 통합 시험
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read          # 이 작업에는 읽기 권한만 준다
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: 단위 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: 결과 검증 로직 시험 (외부 패키지 불필요)
+        run: python tests/test_ingest.py -v
+
+  smoke:
+    name: 빌드와 통합 시험
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: 이미지 빌드 → 웹+DB 실행 → 올리기·조회·인증 확인
+        run: bash tests/smoke.sh

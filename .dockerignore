@@ -1,0 +1,8 @@
+.env
+.env.*
+.git
+tests
+tools
+*.md
+__pycache__
+compose.yml

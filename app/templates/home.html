@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% from "_counts.html" import counts, badge, when %}
+{% block body %}
+<h1>서버</h1>
+{% if not cards %}
+<p class="empty">아직 올라온 점검 결과가 없습니다. PC 에서 <code>python tools/push_scan.py</code> 로 올리세요.</p>
+{% endif %}
+<div class="cards">
+{% for card in cards %}{% set s = card.scan %}
+  <a class="card" href="/servers/{{ s.server }}">
+    <h2>{{ s.server }}</h2>
+    <p class="meta">{{ s.os }} · 점검 {{ card.scans }}회 · 최근 {{ when(s.started_at) }}</p>
+    {{ counts(s.counts) }}
+    {% if card.prev %}
+      <p class="meta">직전 대비 {% if card.changes %}<b>{{ card.changes|length }}개 항목 변화</b>{% else %}변화 없음{% endif %}</p>
+    {% else %}<p class="meta">첫 점검</p>{% endif %}
+  </a>
+{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% from "_counts.html" import counts, badge, when %}
+{% block title %}{{ server }} — KISA 점검 현황{% endblock %}
+{% block body %}
+<p class="crumb"><a href="/">서버</a> / {{ server }}</p>
+<h1>{{ server }}</h1>
+<p class="meta">{{ latest.host }} · {{ latest.os }} · 도구 {{ latest.tool_version }}</p>
+
+<h2>최근 점검 <small>{{ when(latest.started_at) }}</small></h2>
+{{ counts(latest.counts, latest.id) }}
+<p><a href="/scans/{{ latest.id }}">67개 항목 전체 보기 →</a></p>
+
+<h2>직전 점검과 달라진 항목</h2>
+{% if not prev %}<p class="empty">비교할 이전 점검이 없습니다.</p>
+{% elif not changes %}<p class="empty">{{ when(prev.started_at) }} 점검과 판정이 모두 같습니다.</p>
+{% else %}
+<table>
+<tr><th>항목</th><th>이름</th><th>이전 ({{ when(prev.started_at) }})</th><th>현재</th></tr>
+{% for iid, before, after in changes %}
+<tr><td>{{ iid }}</td><td>{{ titles.get(iid, "") }}</td><td>{% if before %}{{ badge(before) }}{% else %}-{% endif %}</td><td>{{ badge(after) }}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+
+<h2>점검 이력</h2>
+<table>
+<tr><th>점검 시각</th>{% for r in RESULTS %}<th class="num">{{ r }}</th>{% endfor %}<th></th></tr>
+{% for s in scans %}
+<tr><td>{{ when(s.started_at) }}</td>{% for r in RESULTS %}<td class="num">{{ s.counts[r] }}</td>{% endfor %}<td><a href="/scans/{{ s.id }}">보기</a></td></tr>
+{% endfor %}
+</table>
+{% endblock %}
