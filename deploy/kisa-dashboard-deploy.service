@@ -1,0 +1,10 @@
+[Unit]
+Description=KISA dashboard auto deploy (pull new image, health check, roll back on failure)
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/kisa-dashboard/auto-deploy.sh
+# 배포 실패(1)는 스크립트가 이미 되돌렸으므로 기록만 남긴다
+SuccessExitStatus=1

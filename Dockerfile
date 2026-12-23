@@ -11,6 +11,9 @@ RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TZ=Asia/Seoul
+# 이미지가 어느 저장소에서 나왔는지 표시 (GitHub 가 패키지를 저장소와 연결한다)
+LABEL org.opencontainers.image.source="https://github.com/MINIGUSA/kisa-dashboard" \
+      org.opencontainers.image.licenses="MIT"
 
 # 실행에 필요 없는 설치 도구 제거 + root 가 아닌 전용 사용자
 RUN python -m pip uninstall -y pip \

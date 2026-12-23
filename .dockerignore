@@ -3,6 +3,8 @@
 .git
 tests
 tools
+deploy
 *.md
 __pycache__
 compose.yml
+VERSION

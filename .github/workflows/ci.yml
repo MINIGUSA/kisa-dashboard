@@ -1,4 +1,5 @@
-# 코드를 올릴 때마다: 단위 시험 → 이미지 빌드·통합 시험 → 보안 검사(Trivy)
+# 코드를 올릴 때마다: 단위 시험 → 이미지 빌드·통합 시험 → 보안 검사(Trivy) → (main 이면) 이미지 게시
+# 게시된 이미지는 서버가 스스로 가져가 배포한다(deploy/auto-deploy.sh). GitHub 는 서버에 접속하지 않는다.
 # 매주 월요일에도 한 번 돈다: 코드는 그대로여도 새 취약점은 계속 공개되기 때문이다.
 name: ci
 
@@ -35,9 +36,26 @@ jobs:
     needs: unit
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write       # 이미지 게시(GHCR)에만 필요
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
+      - name: 버전 정하기 (VERSION 파일 + 커밋 앞 7자리)
+        run: echo "APP_VERSION=$(cat VERSION)-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
       - name: 이미지 빌드 → 웹+DB 실행 → 올리기·조회·인증 확인
         run: bash tests/smoke.sh
       - name: 보안 검사 (이미지 취약점, 설정, 비밀값)
         run: bash tests/scan.sh localhost:5000/kisa-dashboard:ci
+      # 여기까지 통과한 "바로 그 이미지"만 게시한다(다시 빌드하지 않는다). PR 과 주간 실행에서는 게시하지 않는다.
+      - name: 이미지 게시 (main 에 올렸을 때만)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          REGISTRY_IMAGE: ghcr.io/minigusa/kisa-dashboard
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag localhost:5000/kisa-dashboard:ci "$REGISTRY_IMAGE:main"
+          docker tag localhost:5000/kisa-dashboard:ci "$REGISTRY_IMAGE:$APP_VERSION"
+          docker push -q "$REGISTRY_IMAGE:$APP_VERSION"
+          docker push -q "$REGISTRY_IMAGE:main"
+          echo "게시: $REGISTRY_IMAGE:$APP_VERSION" >> "$GITHUB_STEP_SUMMARY"

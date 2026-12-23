@@ -13,7 +13,8 @@ ENVF=$(mktemp)
 cat > "$ENVF" <<EOF
 NAME_PREFIX=ci
 WEB_PORT=$WEB_PORT
-APP_VERSION=ci
+APP_VERSION=${APP_VERSION:-ci}
+IMAGE=localhost:5000/kisa-dashboard:ci
 DB_PASSWORD=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
 API_TOKEN=$API_TOKEN
 EOF
