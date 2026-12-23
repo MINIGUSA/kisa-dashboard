@@ -1,37 +1,55 @@
 # KISA 점검 결과 대시보드
 
-KISA 서버 취약점 점검 도구(이 폴더의 위 폴더, `D:\01.Study\02.KISA-CIIP`)의 결과(JSON)를 받아 저장하고,
-서버별 현황과 직전 점검 대비 변화를 웹으로 보여 주는 서비스. 컨테이너 2개(웹 + DB)로 구성한다.
+[![ci](https://github.com/MINIGUSA/kisa-dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/MINIGUSA/kisa-dashboard/actions/workflows/ci.yml)
 
-DevOps 공부에서 "계속 배포하고 고쳐 나갈 서비스"로 쓰려고 만들었다. 2026-12-20 에 lab2 에 처음 배포(v0.1.0).
+서버 취약점 점검 도구 [kisa-unix](https://github.com/MINIGUSA/kisa-unix)(KISA 2026 상세가이드 Unix U-01~U-67)의 결과(JSON)를 받아 저장하고, 서버별 현황과 직전 점검 대비 변화를 웹으로 보여 주는 서비스입니다. 컨테이너 2개(웹 + DB)로 구성했습니다.
+
+기능보다 **운영 과정**을 연습하려고 만든 개인 프로젝트입니다. 코드를 올리면 시험 → 보안 검사 → 이미지 게시 → 서버 자동 배포 → 실패 시 되돌리기까지 사람 손 없이 진행됩니다. 개인 실습 VM(Rocky Linux 9) 1대에서 운영하고 있습니다.
+
+| 구분 | 내용 |
+|---|---|
+| 웹 | FastAPI + Jinja2, PostgreSQL 17. 올리기 API 는 토큰 인증 |
+| 컨테이너 | 2단계 빌드, root 아닌 사용자, 읽기 전용 파일시스템, capability 전부 제거 |
+| CI | 단위 시험 → 이미지 빌드·통합 시험(17가지) → Trivy 보안 검사. 매주 월요일에도 실행 |
+| CD | 통과한 이미지만 GHCR 에 게시 → 서버가 5분마다 확인해 교체, 비정상이면 이전 이미지로 복귀 |
+| 공급망 | 외부 액션과 Trivy 를 커밋 해시·다이제스트로 고정, 패키지 버전 고정 |
+
+## 화면
+
+서버 목록: 서버별 최근 판정 수와 직전 점검 대비 변화
+
+![서버 목록](docs/img/home.png)
+
+점검 상세: 판정별 필터, 항목마다 판정 사유와 근거(실행한 명령·출력)
+
+![점검 상세](docs/img/scan.png)
 
 ## 구성
 
 ```
-PC (점검 도구) ──scan JSON──▶ web (FastAPI, 8081) ──▶ db (PostgreSQL, 외부 비공개)
-                  API 토큰                             볼륨 db_data
+점검 도구(PC) ──scan JSON──▶ web (FastAPI, 8081) ──▶ db (PostgreSQL, 외부 비공개)
+                 API 토큰                              볼륨 db_data
 ```
 
 | 파일 | 내용 |
 |---|---|
 | `app/main.py` | 웹 화면 3개(`/`, `/servers/<이름>`, `/scans/<번호>`)와 API(`POST /api/scans`, `GET /api/servers`, `/healthz`) |
 | `app/ingest.py` | 점검 결과 JSON 검증·변환, 두 점검 비교. DB 와 무관한 순수 함수 |
-| `tests/test_ingest.py` | 위 모듈의 단위 테스트 (`python tests/test_ingest.py`) |
+| `tests/` | 단위 시험(`test_ingest.py`), 통합 시험(`smoke.sh`), 보안 검사(`scan.sh`) |
 | `Dockerfile` | 웹 이미지. root 가 아닌 사용자(uid 10001), healthcheck 포함 |
 | `compose.yml` | web + db. DB 가 healthy 가 된 뒤 web 시작. DB 포트는 밖으로 열지 않음 |
+| `deploy/` | 서버용 자동 배포 스크립트, systemd 서비스·타이머, 설치 스크립트 |
 | `requirements.in` / `requirements.txt` | 직접 쓰는 패키지 / 버전까지 고정한 설치 목록 |
-| `tools/push_scan.py` | PC 에서 점검 결과를 올리는 도구 |
+| `tools/push_scan.py` | 점검 결과를 올리는 도구 (전체 버전 점검 도구와 함께 사용) |
 | `.env` | 비밀값(DB 비밀번호, API 토큰). git 에 올리지 않는다. 형식은 `.env.example` |
 
-## 쓰는 법 (PC, PowerShell)
+## 결과 올리기
 
-```powershell
-cd D:\01.Study\02.KISA-CIIP\dashboard
-python tools\push_scan.py lab2 --run          # lab2 를 지금 점검해서 올린다
-python tools\push_scan.py lab2 scan.json      # 저장해 둔 결과 파일을 올린다
+```bash
+curl -X POST "http://<서버>:8081/api/scans?server=<이름>" \
+     -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
+     --data-binary @scan.json          # kisa-unix 의 점검 결과 JSON
 ```
-
-브라우저: `http://<lab2 주소>:8081`
 
 ## 배포: 자동 (v0.2.0 부터)
 
@@ -60,7 +78,7 @@ sudo journalctl -u kisa-dashboard-deploy -n 30        # 배포 기록
 sudo systemctl start kisa-dashboard-deploy.service    # 5분을 기다리지 않고 지금 확인
 ```
 
-확인한 것(2026-12-23, lab2): 첫 자동 배포 후 기록 유지, 일부러 응답하지 않는 이미지를 넣었을 때 실패 감지 → 이전 이미지 복귀 → 같은 이미지 재시도 안 함. 한계: 교체하는 동안 수 초, 고장 난 이미지일 때는 확인 시간(최대 90초)만큼 서비스가 멈춘다(컨테이너 1개라 무중단이 아님).
+확인한 것(2026-12-23, 실습 VM): 첫 자동 배포 후 기록 유지, 일부러 응답하지 않는 이미지를 넣었을 때 실패 감지 → 이전 이미지 복귀 → 같은 이미지 재시도 안 함. 한계: 교체하는 동안 수 초, 고장 난 이미지일 때는 확인 시간(최대 90초)만큼 서비스가 멈춘다(컨테이너 1개라 무중단이 아님).
 
 직접 빌드해서 띄우기(자동 배포 없이): `sudo docker compose up -d --build`
 
@@ -68,7 +86,7 @@ sudo systemctl start kisa-dashboard-deploy.service    # 5분을 기다리지 않
 
 ```bash
 python tests/test_ingest.py                      # 단위 시험 (PC 에서 바로)
-DOCKER="sudo docker" bash tests/smoke.sh         # 통합 시험 (lab2). 이미지를 빌드하고 웹+DB 를 실제로 띄워 17가지를 확인
+DOCKER="sudo docker" bash tests/smoke.sh         # 통합 시험 (Docker 가 있는 곳). 이미지를 빌드하고 웹+DB 를 실제로 띄워 17가지를 확인
 ```
 
 ```bash
@@ -85,23 +103,24 @@ DOCKER="sudo docker" bash tests/scan.sh localhost:5000/kisa-dashboard:0.1.1    #
 통합 시험은 이름(`ci`, `ci-db`)·포트(18081)·볼륨을 따로 써서 운영 중인 대시보드를 건드리지 않고, 끝나면 스스로 지운다.
 `.github/workflows/ci.yml` 은 GitHub 에 올릴 때마다, 그리고 매주 월요일에 같은 시험을 자동으로 돌린다(단위 시험 → 빌드·통합 시험 → 보안 검사 → main 이면 이미지 게시). 외부 액션과 Trivy 는 태그가 아닌 해시로 고정했다.
 
-## 보안 설계 (면접에서 설명할 것)
+## 보안 설계
 
 - **비밀값은 이미지·compose·git 어디에도 없다.** 서버의 `.env`(권한 600)에서만 읽는다.
-- **올리기는 토큰 인증.** 토큰 없이 올리면 401. 보기는 랩 내부용이라 인증이 없다 → 외부에 열려면 로그인이 필요하다(다음 과제).
+- **올리기는 토큰 인증.** 토큰 없이 올리면 401. 조회 화면은 내부망 전용이라 인증이 없다. 외부에 열려면 로그인과 HTTPS 가 필요하다(다음 과제).
 - **DB 는 네트워크로 격리.** `ports` 가 없어 같은 compose 네트워크의 web 만 접속할 수 있다.
 - **web 컨테이너 최소 권한.** root 아님, 파일시스템 읽기 전용, 권한(capability) 모두 제거.
 - **입력 검증.** 본문 5MB 제한, 형식이 틀린 JSON 은 400, SQL 은 전부 매개변수 바인딩, 화면 출력은 자동 이스케이프.
 - 점검 결과의 비밀번호 해시·개인 키는 점검 도구가 이미 가려서 내보낸다.
 
-## 다음에 해 볼 것
+## 한계와 다음 과제
 
-| 순서 | 과제 | 배우는 것 |
-|---|---|---|
-| 1 | 화면 문구 하나 고쳐 push → 5분 안에 서버에 반영되는지 보기. 시험을 깨뜨리면 게시가 안 되는 것도 확인 | CI/CD |
-| 2 | `docker compose down` 후 `up` → 기록이 남아 있는지. `down -v` 는? | 볼륨 |
-| 3 | DB 백업·복구: `docker exec kisa-dashboard-db pg_dump -U kisa kisa > backup.sql` | 운영 |
-| 4 | DB 컨테이너를 죽여 보고 `/healthz` 와 Portainer 상태 변화를 본다 | 장애 진단 |
-| 5 | GitHub 에 올려 Actions 가 실제로 도는 것 확인, 일부러 시험을 깨뜨려 빨간불 보기 | CI (06_CICD) |
-| 6 | 기반 이미지를 alpine 등으로 바꿔 취약점 수·크기 비교 | DevSecOps (09) |
-| 7 | 조회 화면에 로그인 추가, HTTPS(리버스 프록시) | 보안 |
+- 개인 실습 VM 1대에서만 운영했습니다. 컨테이너가 하나라 배포 중 수 초 동안 멈춥니다(무중단 아님).
+- 조회 화면에 로그인이 없고 HTTPS 가 아닙니다. 내부망에서만 씁니다.
+- 기반 이미지(debian)에 수정판이 없는 취약점이 남아 있습니다. 더 작은 기반 이미지로 바꿔 비교할 예정입니다.
+- DB 백업·복구 절차는 아직 자동화하지 않았습니다.
+
+## 만든 방식
+
+구성과 보안 설계, 배포 방식의 선택, 실습 VM 에서의 확인은 직접 했습니다. 코드 작성에는 AI 코딩 도구(Claude Code)를 사용했습니다.
+
+MIT License ([LICENSE](LICENSE))

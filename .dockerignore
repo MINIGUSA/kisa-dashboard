@@ -8,3 +8,4 @@ deploy
 __pycache__
 compose.yml
 VERSION
+docs
