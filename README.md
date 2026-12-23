@@ -33,21 +33,36 @@ python tools\push_scan.py lab2 scan.json      # 저장해 둔 결과 파일을 �
 
 브라우저: `http://<lab2 주소>:8081`
 
-## 배포 (lab2, `~/lab/kisa-dashboard`)
+## 배포: 자동 (v0.2.0 부터)
 
-```bash
-# 처음 한 번: 비밀값 만들기 (값은 화면에 찍지 않는다)
-umask 077
-printf "APP_VERSION=0.1.0\nDB_PASSWORD=%s\nAPI_TOKEN=%s\n" "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env
-
-sudo docker compose build          # 이미지 만들기
-sudo docker compose up -d          # 실행
-sudo docker compose ps             # 둘 다 healthy 인지
-curl -s localhost:8081/healthz     # ok
-sudo docker push localhost:5000/kisa-dashboard:0.1.0    # 저장소에 올려 두기
+```
+git push ─▶ GitHub Actions: 단위 시험 → 빌드·통합 시험 → 보안 검사 ─통과─▶ 이미지 게시 (ghcr.io/minigusa/kisa-dashboard:main)
+                                                                              │
+서버(systemd 타이머, 5분마다): 새 이미지가 있나? ◀──────── 서버가 가져간다 ──────┘
+   └─ 있으면 받아서 web 교체 → 90초 안에 healthy + /healthz 응답 확인
+        ├─ 정상: 끝. 이전 이미지 기록
+        └─ 비정상: 이전 이미지로 되돌리고, 그 이미지는 다시 시도하지 않음
 ```
 
-새 버전: 코드를 고치고 `.env` 의 `APP_VERSION` 을 올린 뒤 `build` → `up -d`. 화면 왼쪽 위에 버전이 표시된다.
+- **서버가 가져오는 방식(pull)** 이다. GitHub 는 서버에 접속하지 않고, 서버에는 GitHub 자격 증명이 없다(공개 이미지). 공개 저장소에 자체 러너를 붙이면 외부에서 보낸 코드가 내 서버에서 실행될 수 있어 쓰지 않았다.
+- **시험을 통과한 바로 그 이미지**를 게시한다(다시 빌드하지 않음). 서버는 태그가 아니라 내용 해시(다이제스트)로 실행하므로 무엇이 돌고 있는지 정확히 안다.
+- 버전은 `VERSION` 파일 + 커밋 앞 7자리(예: `0.2.0-f1f893e`). 화면 왼쪽 위에 표시된다.
+- 배포 스크립트는 root 로 실행되므로 일반 계정이 고칠 수 없는 `/opt/kisa-dashboard`(root 소유)에 둔다.
+
+```bash
+# 서버에 처음 설치: 비밀값 만들기(값은 화면에 찍지 않는다) → 설치
+umask 077
+printf "DB_PASSWORD=%s\nAPI_TOKEN=%s\n" "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env
+sudo bash deploy/install.sh                           # /opt/kisa-dashboard 에 복사, 5분 타이머 등록
+
+systemctl list-timers kisa-dashboard-deploy.timer     # 다음 실행 시각
+sudo journalctl -u kisa-dashboard-deploy -n 30        # 배포 기록
+sudo systemctl start kisa-dashboard-deploy.service    # 5분을 기다리지 않고 지금 확인
+```
+
+확인한 것(2026-12-23, lab2): 첫 자동 배포 후 기록 유지, 일부러 응답하지 않는 이미지를 넣었을 때 실패 감지 → 이전 이미지 복귀 → 같은 이미지 재시도 안 함. 한계: 교체하는 동안 수 초, 고장 난 이미지일 때는 확인 시간(최대 90초)만큼 서비스가 멈춘다(컨테이너 1개라 무중단이 아님).
+
+직접 빌드해서 띄우기(자동 배포 없이): `sudo docker compose up -d --build`
 
 ## 시험과 CI
 
@@ -68,7 +83,7 @@ DOCKER="sudo docker" bash tests/scan.sh localhost:5000/kisa-dashboard:0.1.1    #
 남은 것은 기반 이미지(debian)의 수정판 없는 취약점이며, 기반 이미지를 더 작은 것으로 바꾸는 것이 다음 개선이다.
 
 통합 시험은 이름(`ci`, `ci-db`)·포트(18081)·볼륨을 따로 써서 운영 중인 대시보드를 건드리지 않고, 끝나면 스스로 지운다.
-`.github/workflows/ci.yml` 은 GitHub 에 올릴 때마다, 그리고 매주 월요일에 같은 시험을 자동으로 돌린다(단위 시험 → 빌드·통합 시험 → 보안 검사). 외부 액션과 Trivy 는 태그가 아닌 해시로 고정했다.
+`.github/workflows/ci.yml` 은 GitHub 에 올릴 때마다, 그리고 매주 월요일에 같은 시험을 자동으로 돌린다(단위 시험 → 빌드·통합 시험 → 보안 검사 → main 이면 이미지 게시). 외부 액션과 Trivy 는 태그가 아닌 해시로 고정했다.
 
 ## 보안 설계 (면접에서 설명할 것)
 
@@ -83,7 +98,7 @@ DOCKER="sudo docker" bash tests/scan.sh localhost:5000/kisa-dashboard:0.1.1    #
 
 | 순서 | 과제 | 배우는 것 |
 |---|---|---|
-| 1 | 화면 문구 하나 고쳐 v0.1.1 배포, 다시 v0.1.0 으로 롤백 | 태그와 롤백 |
+| 1 | 화면 문구 하나 고쳐 push → 5분 안에 서버에 반영되는지 보기. 시험을 깨뜨리면 게시가 안 되는 것도 확인 | CI/CD |
 | 2 | `docker compose down` 후 `up` → 기록이 남아 있는지. `down -v` 는? | 볼륨 |
 | 3 | DB 백업·복구: `docker exec kisa-dashboard-db pg_dump -U kisa kisa > backup.sql` | 운영 |
 | 4 | DB 컨테이너를 죽여 보고 `/healthz` 와 Portainer 상태 변화를 본다 | 장애 진단 |
