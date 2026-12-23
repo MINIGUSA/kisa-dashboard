@@ -49,6 +49,16 @@ sudo docker push localhost:5000/kisa-dashboard:0.1.0    # 저장소에 올려 �
 
 새 버전: 코드를 고치고 `.env` 의 `APP_VERSION` 을 올린 뒤 `build` → `up -d`. 화면 왼쪽 위에 버전이 표시된다.
 
+## 시험과 CI
+
+```bash
+python tests/test_ingest.py                      # 단위 시험 (PC 에서 바로)
+DOCKER="sudo docker" bash tests/smoke.sh         # 통합 시험 (lab2). 이미지를 빌드하고 웹+DB 를 실제로 띄워 17가지를 확인
+```
+
+통합 시험은 이름(`ci`, `ci-db`)·포트(18081)·볼륨을 따로 써서 운영 중인 대시보드를 건드리지 않고, 끝나면 스스로 지운다.
+`.github/workflows/ci.yml` 은 GitHub 에 올릴 때마다 같은 두 시험을 자동으로 돌린다(단위 시험 → 빌드·통합 시험).
+
 ## 보안 설계 (면접에서 설명할 것)
 
 - **비밀값은 이미지·compose·git 어디에도 없다.** 서버의 `.env`(권한 600)에서만 읽는다.
@@ -66,6 +76,6 @@ sudo docker push localhost:5000/kisa-dashboard:0.1.0    # 저장소에 올려 �
 | 2 | `docker compose down` 후 `up` → 기록이 남아 있는지. `down -v` 는? | 볼륨 |
 | 3 | DB 백업·복구: `docker exec kisa-dashboard-db pg_dump -U kisa kisa > backup.sql` | 운영 |
 | 4 | DB 컨테이너를 죽여 보고 `/healthz` 와 Portainer 상태 변화를 본다 | 장애 진단 |
-| 5 | git 저장소로 만들고 GitHub Actions 에서 테스트 + 이미지 빌드 | CI (06_CICD) |
+| 5 | GitHub 에 올려 Actions 가 실제로 도는 것 확인, 일부러 시험을 깨뜨려 빨간불 보기 | CI (06_CICD) |
 | 6 | 이미지 취약점 검사(Trivy)를 파이프라인에 넣기 | DevSecOps (09) |
 | 7 | 조회 화면에 로그인 추가, HTTPS(리버스 프록시) | 보안 |
