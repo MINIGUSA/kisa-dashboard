@@ -1,10 +1,13 @@
-# 코드를 올릴 때마다: 단위 시험 → 이미지 빌드 → 웹+DB 를 실제로 띄워 통합 시험
+# 코드를 올릴 때마다: 단위 시험 → 이미지 빌드·통합 시험 → 보안 검사(Trivy)
+# 매주 월요일에도 한 번 돈다: 코드는 그대로여도 새 취약점은 계속 공개되기 때문이다.
 name: ci
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "0 0 * * 1"     # 월요일 09:00 (한국 시간)
 
 permissions:
   contents: read          # 이 작업에는 읽기 권한만 준다
@@ -13,25 +16,28 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# 외부 액션은 태그가 아니라 커밋 해시로 고정한다. 태그는 나중에 다른 내용으로 바뀔 수 있다(2026-03 trivy-action 사고).
 jobs:
   unit:
     name: 단위 시험
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0    # v7.1.0
         with:
           python-version: "3.13"
       - name: 결과 검증 로직 시험 (외부 패키지 불필요)
         run: python tests/test_ingest.py -v
 
-  smoke:
-    name: 빌드와 통합 시험
+  build:
+    name: 빌드, 통합 시험, 보안 검사
     needs: unit
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
       - name: 이미지 빌드 → 웹+DB 실행 → 올리기·조회·인증 확인
         run: bash tests/smoke.sh
+      - name: 보안 검사 (이미지 취약점, 설정, 비밀값)
+        run: bash tests/scan.sh localhost:5000/kisa-dashboard:ci

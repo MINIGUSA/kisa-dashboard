@@ -3,11 +3,11 @@
 # 비밀값은 이 파일에 쓰지 않는다. 같은 폴더의 .env 에서 읽는다(.env.example 참고).
 services:
   web:
-    image: localhost:5000/kisa-dashboard:${APP_VERSION:-0.1.0}
+    image: localhost:5000/kisa-dashboard:${APP_VERSION:-0.1.1}
     build:
       context: .
       args:
-        APP_VERSION: ${APP_VERSION:-0.1.0}
+        APP_VERSION: ${APP_VERSION:-0.1.1}
     container_name: ${NAME_PREFIX:-kisa-dashboard}
     environment:
       DB_HOST: db

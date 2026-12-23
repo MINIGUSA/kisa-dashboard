@@ -56,8 +56,19 @@ python tests/test_ingest.py                      # 단위 시험 (PC 에서 바�
 DOCKER="sudo docker" bash tests/smoke.sh         # 통합 시험 (lab2). 이미지를 빌드하고 웹+DB 를 실제로 띄워 17가지를 확인
 ```
 
+```bash
+DOCKER="sudo docker" bash tests/scan.sh localhost:5000/kisa-dashboard:0.1.1    # 보안 검사 (Trivy)
+```
+
+보안 검사는 세 가지를 본다: 이미지 취약점, Dockerfile·compose 설정, 저장소에 섞인 비밀값.
+**수정판이 나와 있는 HIGH·CRITICAL 취약점이 있으면 실패**한다. 수정판이 아직 없는 것은 개수만 보여 준다(고칠 방법이 없는 것으로 배포를 막지 않기 위해).
+
+첫 검사(v0.1.0)에서 HIGH 5건이 나왔다. 전부 `pip` 안에 들어 있는 라이브러리(urllib3, msgpack, setuptools)였고,
+실행에는 pip 가 필요 없으므로 2단계 빌드로 바꿔 실행 이미지에서 pip 를 뺐다(v0.1.1) → 0건.
+남은 것은 기반 이미지(debian)의 수정판 없는 취약점이며, 기반 이미지를 더 작은 것으로 바꾸는 것이 다음 개선이다.
+
 통합 시험은 이름(`ci`, `ci-db`)·포트(18081)·볼륨을 따로 써서 운영 중인 대시보드를 건드리지 않고, 끝나면 스스로 지운다.
-`.github/workflows/ci.yml` 은 GitHub 에 올릴 때마다 같은 두 시험을 자동으로 돌린다(단위 시험 → 빌드·통합 시험).
+`.github/workflows/ci.yml` 은 GitHub 에 올릴 때마다, 그리고 매주 월요일에 같은 시험을 자동으로 돌린다(단위 시험 → 빌드·통합 시험 → 보안 검사). 외부 액션과 Trivy 는 태그가 아닌 해시로 고정했다.
 
 ## 보안 설계 (면접에서 설명할 것)
 
@@ -77,5 +88,5 @@ DOCKER="sudo docker" bash tests/smoke.sh         # 통합 시험 (lab2). 이미�
 | 3 | DB 백업·복구: `docker exec kisa-dashboard-db pg_dump -U kisa kisa > backup.sql` | 운영 |
 | 4 | DB 컨테이너를 죽여 보고 `/healthz` 와 Portainer 상태 변화를 본다 | 장애 진단 |
 | 5 | GitHub 에 올려 Actions 가 실제로 도는 것 확인, 일부러 시험을 깨뜨려 빨간불 보기 | CI (06_CICD) |
-| 6 | 이미지 취약점 검사(Trivy)를 파이프라인에 넣기 | DevSecOps (09) |
+| 6 | 기반 이미지를 alpine 등으로 바꿔 취약점 수·크기 비교 | DevSecOps (09) |
 | 7 | 조회 화면에 로그인 추가, HTTPS(리버스 프록시) | 보안 |
