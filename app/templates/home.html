@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "_counts.html" import counts, badge, when %}
+{% extends "base.html" %}{% from "_counts.html" import counts, badge, when %}{% from "_cve.html" import brief with context %}
 {% block body %}
 <h1>점검 대상 서버</h1>
 {% if not cards %}
@@ -13,6 +13,7 @@
     {% if card.prev %}
       <p class="meta">직전 대비 {% if card.changes %}<b>{{ card.changes|length }}개 항목 변화</b>{% else %}변화 없음{% endif %}</p>
     {% else %}<p class="meta">첫 점검</p>{% endif %}
+    {% if card.cve %}<p class="meta">{{ brief(card.cve) }}</p>{% endif %}
   </a>
 {% endfor %}
 </div>

@@ -10,7 +10,7 @@
 |---|---|
 | 웹 | FastAPI + Jinja2, PostgreSQL 17. 올리기 API 는 토큰 인증 |
 | 컨테이너 | 2단계 빌드, root 아닌 사용자, 읽기 전용 파일시스템, capability 전부 제거 |
-| CI | 단위 시험 → 이미지 빌드·통합 시험(17가지) → Trivy 보안 검사. 매주 월요일에도 실행 |
+| CI | 단위 시험 → 이미지 빌드·통합 시험(30가지) → Trivy 보안 검사. 매주 월요일에도 실행 |
 | CD | 통과한 이미지만 GHCR 에 게시 → 서버가 5분마다 확인해 교체, 비정상이면 이전 이미지로 복귀 |
 | 공급망 | 외부 액션과 Trivy 를 커밋 해시·다이제스트로 고정, 패키지 버전 고정 |
 
@@ -33,15 +33,30 @@
 
 | 파일 | 내용 |
 |---|---|
-| `app/main.py` | 웹 화면 3개(`/`, `/servers/<이름>`, `/scans/<번호>`)와 API(`POST /api/scans`, `GET /api/servers`, `/healthz`) |
+| `app/main.py` | 웹 화면(`/`, `/servers/<이름>`, `/scans/<번호>`, `/servers/<이름>/cves`, `/trends`)과 API(`POST /api/scans`, `POST /api/cves`, `GET /api/servers`, `/healthz`) |
+| `app/cve.py`, `app/feeds.py` | CVE 검증·계산(순수 함수), 공개 취약점 데이터 자동 갱신 |
 | `app/ingest.py` | 점검 결과 JSON 검증·변환, 두 점검 비교. DB 와 무관한 순수 함수 |
-| `tests/` | 단위 시험(`test_ingest.py`), 통합 시험(`smoke.sh`), 보안 검사(`scan.sh`) |
+| `tests/` | 단위 시험(`test_*.py`), 통합 시험(`smoke.sh`), 보안 검사(`scan.sh`) |
 | `Dockerfile` | 웹 이미지. root 가 아닌 사용자(uid 10001), healthcheck 포함 |
 | `compose.yml` | web + db. DB 가 healthy 가 된 뒤 web 시작. DB 포트는 밖으로 열지 않음 |
 | `deploy/` | 서버용 자동 배포 스크립트, systemd 서비스·타이머, 설치 스크립트 |
 | `requirements.in` / `requirements.txt` | 직접 쓰는 패키지 / 버전까지 고정한 설치 목록 |
 | `tools/push_scan.py` | 점검 결과를 올리는 도구 (전체 버전 점검 도구와 함께 사용) |
 | `.env` | 비밀값(DB 비밀번호, API 토큰). git 에 올리지 않는다. 형식은 `.env.example` |
+
+## CVE 화면
+
+설정 점검(KISA 항목)만으로는 설치된 프로그램의 알려진 결함이 보이지 않아 추가했습니다. KISA U-64(보안 패치)를 CVE 단위로 풀어 봅니다.
+
+| 화면 | 내용 |
+|---|---|
+| `/servers/<이름>/cves` | 서버에 아직 설치하지 않은 보안 패치의 CVE. **실제 악용 → 악용 확률** 순서로 정렬해 먼저 패치할 것을 고른다 |
+| `/trends` | 새로 악용이 확인된 취약점, 월별 추이, 제조사별 수, 일주일 새 악용 확률이 오른 CVE, 그중 내 서버에 해당하는 것 |
+
+- 자료: [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)(실제 악용이 확인된 목록), [FIRST EPSS](https://www.first.org/epss/)(30일 안에 악용될 확률). 12시간마다 스스로 갱신한다.
+- **서버의 CVE 목록을 외부에 보내지 않는다.** 조회 API 에 물어보면 어떤 취약점이 남아 있는지 드러나므로, 전체 파일을 받아 DB 안에서 대조한다.
+- 자료를 못 받았으면 "악용 0건"이 아니라 "확인 전"으로 표시하고, 갱신 실패도 화면에 남긴다.
+- 한계: `dnf updateinfo` 를 쓰므로 Rocky·RHEL 계열만 된다. 패치가 아직 없는 취약점, 직접 설치한 프로그램, 컨테이너 안은 보지 못한다. 서버 목록은 올릴 때만 바뀐다.
 
 ## 결과 올리기
 
@@ -85,8 +100,8 @@ sudo systemctl start kisa-dashboard-deploy.service    # 5분을 기다리지 않
 ## 시험과 CI
 
 ```bash
-python tests/test_ingest.py                      # 단위 시험 (PC 에서 바로)
-DOCKER="sudo docker" bash tests/smoke.sh         # 통합 시험 (Docker 가 있는 곳). 이미지를 빌드하고 웹+DB 를 실제로 띄워 17가지를 확인
+python -m unittest discover -s tests            # 단위 시험 (PC 에서 바로)
+DOCKER="sudo docker" bash tests/smoke.sh         # 통합 시험 (Docker 가 있는 곳). 이미지를 빌드하고 웹+DB 를 실제로 띄워 30가지를 확인
 ```
 
 ```bash

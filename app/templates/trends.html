@@ -1,0 +1,53 @@
+{% extends "base.html" %}{% from "_counts.html" import when %}{% from "_cve.html" import nvd, pct, mine_links, source with context %}
+{% block title %}CVE 동향 — KISA 점검 현황{% endblock %}
+{% block body %}
+<h1>CVE 동향</h1>
+<p class="meta">실제 공격에 쓰인 것이 확인된 취약점(CISA KEV)과 악용 확률(EPSS)이 어떻게 움직이는지 봅니다. 하루 두 번 스스로 갱신합니다.</p>
+{% set kev_ready = feeds.get("kev") and feeds["kev"].ok_at %}
+{% if not kev_ready %}<p class="empty">아직 데이터를 받지 못했습니다. 처음 시작한 뒤 1~2분 걸립니다.</p>{% else %}
+
+<div class="tiles">
+  <div class="tile"><b>{{ last30.n }}</b><span>최근 30일 새로 확인된 악용</span></div>
+  <div class="tile"><b>{{ last30.r }}</b><span>그중 랜섬웨어에 쓰인 것</span></div>
+  <div class="tile"><b>{{ affected|length }}</b><span>내 서버에 남아 있는 것</span></div>
+</div>
+
+<h2>내 서버에 해당하는 것</h2>
+{% if not affected %}<p class="empty">올린 서버 목록 기준으로 해당하는 것이 없습니다.</p>{% else %}
+<div class="scroll"><table>
+<tr><th>CVE</th><th>내용</th><th>서버</th><th>등재일</th><th class="num">악용 확률</th></tr>
+{% for r in affected %}<tr><td>{{ nvd(r.cve) }}</td><td>{{ r.name }}<br><small>{{ r.description }}</small></td><td>{{ mine_links(mine[r.cve]) }}</td><td class="nw">{{ r.added }}</td><td class="num">{{ pct(r.score) }}</td></tr>{% endfor %}
+</table></div>{% endif %}
+
+<h2>월별 새로 확인된 악용 <small>최근 12개월, 마지막 달은 진행 중</small></h2>
+<svg class="chart" viewBox="0 0 720 190" role="img" aria-label="월별 KEV 등재 수 막대그래프">
+  <line class="axis" x1="0" y1="160" x2="720" y2="160"/>
+  {% for m in months %}{% set h = (m.n / top * 130)|round(1) %}{% set x = loop.index0 * 60 + 18 %}
+  <g><title>{{ m.label }}: {{ m.n }}건{% if loop.last %} (진행 중){% endif %}</title>
+    <rect class="hit" x="{{ loop.index0 * 60 }}" y="0" width="60" height="185"/>
+    {% if m.n %}<path class="bar{% if loop.last %} partial{% endif %}" d="M{{ x }} 160V{{ 160 - h + [h, 4]|min }}q0 -{{ [h, 4]|min }} 4 -{{ [h, 4]|min }}h16q4 0 4 {{ [h, 4]|min }}V160z"/>{% endif %}
+    <text class="val" x="{{ x + 12 }}" y="{{ 153 - h }}">{{ m.n }}</text>
+    <text class="lab" x="{{ x + 12 }}" y="178">{{ m.label[2:] }}</text></g>
+  {% endfor %}
+</svg>
+
+<h2>최근 90일 악용이 많이 확인된 제조사</h2>
+<div class="counts">{% for v in vendors %}<a class="pill r-4{% if vendor == v.vendor %} on{% endif %}" href="/trends?vendor={{ v.vendor|urlencode }}#list">{{ v.vendor }} <b>{{ v.n }}</b></a>{% endfor %}</div>
+
+<h2 id="list">새로 확인된 악용 <small>{% if vendor %}{{ vendor }} · {% endif %}최근 {{ rows|length }}건</small></h2>
+{% if vendor %}<p><a href="/trends#list">필터 해제</a></p>{% endif %}
+<div class="scroll"><table>
+<tr><th>등재일</th><th>CVE</th><th>제품</th><th>내용</th><th class="num">악용 확률</th><th>내 서버</th></tr>
+{% for r in rows %}<tr><td class="nw">{{ r.added }}</td><td>{{ nvd(r.cve) }}</td><td>{{ r.vendor }}<br><small>{{ r.product }}</small></td>
+<td>{{ r.name }}{% if r.ransomware %} <span class="pill r-2">랜섬웨어</span>{% endif %}</td><td class="num">{{ pct(r.score) }}</td><td>{{ mine_links(mine.get(r.cve, [])) }}</td></tr>{% endfor %}
+</table></div>
+
+<h2>일주일 새 악용 확률이 많이 오른 CVE</h2>
+{% if not rise %}<p class="empty">비교할 자료가 없습니다.</p>{% else %}
+<div class="scroll"><table>
+<tr><th>CVE</th><th class="num">7일 전</th><th class="num">현재</th><th>실제 악용</th><th>내 서버</th></tr>
+{% for r in rise %}<tr><td>{{ nvd(r.cve) }}</td><td class="num">{{ pct(r.before) }}</td><td class="num"><b>{{ pct(r.after) }}</b></td><td>{{ r.name or "-" }}</td><td>{{ mine_links(r.servers) }}</td></tr>{% endfor %}
+</table></div>{% endif %}
+{% endif %}
+{{ source(feeds, when) }}
+{% endblock %}

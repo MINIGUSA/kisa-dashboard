@@ -1,0 +1,12 @@
+{% macro nvd(cve) %}<a class="nw" href="https://nvd.nist.gov/vuln/detail/{{ cve }}" target="_blank" rel="noopener noreferrer">{{ cve }}</a>{% endmacro %}
+{% macro pct(x) %}{% if x is none %}-{% elif x < 0.001 %}0.1% 미만{% elif x > 0.999 %}99.9% 이상{% else %}{{ "%.1f"|format(x * 100) }}%{% endif %}{% endmacro %}
+{% macro sev(s) %}<span class="pill s-{{ SEVERITIES.index(s) + 1 }}">{{ s }}</span>{% endmacro %}
+{% macro mine_links(servers) %}{% for s in servers %}<a class="pill r-2" href="/servers/{{ s }}/cves">{{ s }}</a> {% endfor %}{% endmacro %}
+{% macro brief(cve) %}패치 안 된 CVE <b>{{ cve.total }}건</b>{% if cve.kev is none %} · 실제 악용 여부 확인 전{% elif cve.kev %} · <b class="bad">실제 악용 {{ cve.kev }}건</b>{% else %} · 실제 악용 0건{% endif %}{% endmacro %}
+{% macro source(feeds, when) %}
+<p class="meta">
+{% for key, label in (("kev", "실제 악용 목록(CISA KEV)"), ("epss", "악용 확률(FIRST EPSS)")) %}{% set f = feeds.get(key) %}
+{{ label }}: {% if f and f.ok_at %}{{ when(f.ok_at) }} 갱신, {{ f.note }}{% else %}<b class="bad">아직 받지 못함</b>{% endif %}{% if f and f.error %} <b class="bad">(최근 갱신 실패: {{ f.error }})</b>{% endif %}<br>
+{% endfor %}
+</p>
+{% endmacro %}

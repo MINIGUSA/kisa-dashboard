@@ -1,0 +1,42 @@
+{% extends "base.html" %}{% from "_counts.html" import when %}{% from "_cve.html" import nvd, pct, sev, brief, source with context %}
+{% block title %}{{ server }} CVE — KISA 점검 현황{% endblock %}
+{% block body %}
+<p class="crumb"><a href="/">서버</a> / <a href="/servers/{{ server }}">{{ server }}</a> / CVE</p>
+<h1>{{ server }} <small>패치하지 않은 CVE · {{ when(summary.collected_at) }} 수집</small></h1>
+<p>{{ brief(summary) }}</p>
+<div class="counts">
+  <a class="pill r-2{% if only == 'kev' %} on{% endif %}" href="?only=kev">실제 악용 <b>{{ summary.kev if summary.kev is not none else "?" }}</b></a>
+  {% for s in SEVERITIES %}{% if summary.counts[s] %}<a class="pill s-{{ loop.index }}{% if only == s %} on{% endif %}" href="?only={{ s }}">{{ s }} <b>{{ summary.counts[s] }}</b></a>{% endif %}{% endfor %}
+</div>
+<p class="meta">배포판이 보안 패치를 내놓았지만 이 서버에 아직 설치하지 않은 것입니다. 패치가 없는 취약점이나 직접 설치한 프로그램, 컨테이너 안의 취약점은 들어 있지 않습니다. KISA 항목으로는 U-64(보안 패치)에 해당합니다.</p>
+
+{% if packages %}
+<h2>먼저 패치할 패키지 <small>{{ package_total }}묶음 중 {{ packages|length }}묶음</small></h2>
+<div class="scroll"><table>
+<tr><th>패키지</th><th class="num">CVE</th><th class="num">실제 악용</th><th class="num">가장 높은 악용 확률</th></tr>
+{% for p in packages %}
+<tr><td><code>{{ p.packages[0] }}</code>{% if p.packages|length > 1 %} <small>외 {{ p.packages|length - 1 }}개 ({{ p.packages[1:4]|join(", ") }}{% if p.packages|length > 4 %} …{% endif %})</small>{% endif %}</td><td class="num">{{ p.n }}</td><td class="num">{% if p.kev %}<b class="bad">{{ p.kev }}</b>{% else %}0{% endif %}</td><td class="num">{{ pct(p.epss) }}</td></tr>
+{% endfor %}
+</table></div>
+{% endif %}
+
+<h2>CVE 목록 <small>실제 악용 → 악용 확률 순 · {{ matched }}건{% if matched > rows|length %} 중 앞 {{ rows|length }}건{% endif %}</small></h2>
+{% if only %}<p><a href="/servers/{{ server }}/cves">필터 해제</a></p>{% endif %}
+{% if not rows %}<p class="empty">해당하는 CVE 가 없습니다.</p>{% else %}
+<div class="scroll"><table>
+<tr><th>CVE</th><th>심각도</th><th>실제 악용</th><th class="num">30일 내 악용 확률</th><th>패키지</th></tr>
+{% for r in rows %}
+<tr><td>{{ nvd(r.cve) }}</td><td>{{ sev(r.severity) }}</td>
+<td>{% if r.added %}<b class="bad">확인됨</b> <small>{{ r.added }} 등재{% if r.ransomware %} · 랜섬웨어{% endif %}</small><br>{{ r.name }}{% else %}-{% endif %}</td>
+<td class="num">{{ pct(r.score) }}</td>
+<td>{{ r.packages[:4]|join(", ") }}{% if r.packages|length > 4 %} 외 {{ r.packages|length - 4 }}개{% endif %}</td></tr>
+{% endfor %}
+</table></div>{% endif %}
+
+<h2>수집 이력</h2>
+<table>
+<tr><th>수집 시각</th>{% for s in SEVERITIES[:4] %}<th class="num">{{ s }}</th>{% endfor %}<th class="num">합계</th></tr>
+{% for x in runs %}<tr><td>{{ when(x.collected_at) }}</td>{% for s in SEVERITIES[:4] %}<td class="num">{{ x.counts[s] }}</td>{% endfor %}<td class="num">{{ x.total }}</td></tr>{% endfor %}
+</table>
+{{ source(feeds, when) }}
+{% endblock %}

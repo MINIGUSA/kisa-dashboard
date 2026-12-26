@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "_counts.html" import counts, badge, when %}
+{% extends "base.html" %}{% from "_counts.html" import counts, badge, when %}{% from "_cve.html" import brief with context %}
 {% block title %}{{ server }} — KISA 점검 현황{% endblock %}
 {% block body %}
 <p class="crumb"><a href="/">서버</a> / {{ server }}</p>
@@ -20,6 +20,10 @@
 {% endfor %}
 </table>
 {% endif %}
+
+<h2>패치하지 않은 CVE</h2>
+{% if cve %}<p>{{ brief(cve) }} <small>({{ when(cve.collected_at) }} 수집)</small></p><p><a href="/servers/{{ server }}/cves">CVE 목록 보기 →</a></p>
+{% else %}<p class="empty">아직 수집하지 않았습니다. <code>push_scan.py {{ server }} --run</code> 이 함께 수집합니다.</p>{% endif %}
 
 <h2>점검 이력</h2>
 <table>

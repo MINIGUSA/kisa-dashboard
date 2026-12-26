@@ -17,6 +17,7 @@ APP_VERSION=${APP_VERSION:-ci}
 IMAGE=localhost:5000/kisa-dashboard:ci
 DB_PASSWORD=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
 API_TOKEN=$API_TOKEN
+FEED_UPDATE=off
 EOF
 URL=http://127.0.0.1:$WEB_PORT
 C="$DOCKER compose -p ci --env-file $ENVF"
@@ -60,7 +61,37 @@ scan=$(curl -s -m 10 "$URL/scans/$SID")
 echo "$scan" | grep -q "&lt;b&gt;" && ! echo "$scan" | grep -q "<b>태그" && ok "입력값 HTML 이스케이프" || bad "이스케이프 안 됨"
 curl -s -D - -o /dev/null -m 10 $URL/ | grep -qi "content-security-policy" && ok "보안 헤더" || bad "보안 헤더 없음"
 
-echo "[5] 데이터 유지"
+echo "[5] CVE"
+CVE='{"collected_at":"2026-12-26T10:00:00+09:00","cves":[{"id":"CVE-2020-0001","severity":"Moderate","packages":["pkg-kev"]},{"id":"CVE-2020-0002","severity":"Critical","packages":["pkg-epss"]}]}'
+expect 404 "수집 전 CVE 화면" $URL/servers/ci/cves
+expect 401 "토큰 없이 CVE 올리기 거부" -X POST "$URL/api/cves?server=ci" -d "$CVE"
+expect 201 "CVE 올리기" -X POST "$URL/api/cves?server=ci" -H "$A" -d "$CVE"
+expect 400 "틀린 CVE 번호 거부" -X POST "$URL/api/cves?server=ci" -H "$A" -d '{"collected_at":"2026-12-26T10:00:00+09:00","cves":[{"id":"x","severity":"Low","packages":[]}]}'
+curl -s -m 10 $URL/servers/ci/cves | grep -q "실제 악용 여부 확인 전" && ok "목록을 못 받았을 때 '악용 없음'으로 표시하지 않음" || bad "KEV 미수신 표시"
+expect 200 "데이터 없는 동향 화면" $URL/trends
+# 외부 접속 없이 작은 표본을 실제 저장 함수로 넣는다
+$DOCKER exec -i ci python - <<'PY' && ok "KEV·EPSS 저장" || bad "KEV·EPSS 저장"
+from datetime import date
+from app import feeds
+from app.main import db
+with db() as c:
+    feeds.store_kev(c, [dict(cve="CVE-2020-0001", vendor="V&<b>", product="P", name="<i>Known bug", added=date.today(), ransomware=True, description="d")])
+    feeds.store_epss(c, {"CVE-2020-0001": (0.01, 0.5), "CVE-2020-0002": (0.9, 0.99)}, [("CVE-2020-0002", 0.1, 0.9)])
+    feeds.mark(c, "kev", "1건"); feeds.mark(c, "epss", "2건")
+    feeds.mark(c, "epss", error="timeout")
+    assert c.execute("SELECT ok_at IS NOT NULL AND note = '2건' AS ok FROM feeds WHERE name = 'epss'").fetchone()["ok"]
+assert not feeds.due(db, "kev")
+PY
+page=$(curl -s -m 10 $URL/servers/ci/cves)
+[ "$(echo "$page" | grep -o "pkg-kev\|pkg-epss" | head -1)" = pkg-kev ] && ok "실제 악용된 것이 악용 확률보다 먼저" || bad "정렬 순서"
+expect 200 "CVE 필터" "$URL/servers/ci/cves?only=kev"
+page=$(curl -s -m 10 $URL/trends)
+echo "$page" | grep -q "&lt;i&gt;Known bug" && ! echo "$page" | grep -q "<i>Known" && ok "동향 화면 이스케이프" || bad "동향 화면 이스케이프"
+echo "$page" | grep -q 'href="/servers/ci/cves"' && ok "내 서버 해당 표시" || bad "내 서버 해당 표시"
+echo "$page" | grep -q "최근 갱신 실패: timeout" && ok "갱신 실패를 화면에 표시" || bad "갱신 실패 표시"
+expect 200 "제조사 필터" "$URL/trends?vendor=V%26%3Cb%3E"
+
+echo "[6] 데이터 유지"
 $C restart web >/dev/null 2>&1; for i in $(seq 1 30); do [ "$(code $URL/healthz)" = 200 ] && break; sleep 2; done
 curl -s -m 10 $URL/api/servers | grep -q '"server":"ci"' && ok "웹 재시작 후에도 기록 유지" || bad "기록이 사라짐"
 

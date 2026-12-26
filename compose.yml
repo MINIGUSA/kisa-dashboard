@@ -16,6 +16,7 @@ services:
       DB_USER: kisa
       DB_PASSWORD: ${DB_PASSWORD:?.env 에 DB_PASSWORD 가 필요합니다}
       API_TOKEN: ${API_TOKEN:?.env 에 API_TOKEN 이 필요합니다}
+      FEED_UPDATE: ${FEED_UPDATE:-on}   # 공개 취약점 데이터(KEV, EPSS) 자동 갱신. 시험에서는 off
     ports:
       - "${WEB_PORT:-8081}:8000"     # CI 에서는 다른 포트·이름으로 띄워 운영 중인 것과 겹치지 않게 한다
     depends_on:
