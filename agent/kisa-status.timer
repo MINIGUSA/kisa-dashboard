@@ -1,0 +1,11 @@
+[Unit]
+Description=Send server status to KISA dashboard every minute
+
+[Timer]
+OnBootSec=30s
+OnActiveSec=1s
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

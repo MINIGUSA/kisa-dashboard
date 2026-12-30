@@ -4,7 +4,7 @@ import json
 import os
 import time
 from contextlib import asynccontextmanager, contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import psycopg
@@ -15,7 +15,7 @@ from fastapi.templating import Jinja2Templates
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import feeds
+from . import feeds, status
 from .cve import SEVERITIES, BadCve, by_package, monthly, parse_upload
 from .ingest import RESULTS, BadScan, diff, parse_scan
 
@@ -36,7 +36,7 @@ async def lifespan(_app):
 app = FastAPI(title="KISA Dashboard", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(directory=HERE / "templates")
-templates.env.globals.update(RESULTS=RESULTS, SEVERITIES=SEVERITIES, VERSION=VERSION)
+templates.env.globals.update(RESULTS=RESULTS, SEVERITIES=SEVERITIES, VERSION=VERSION, KINDS=status.KINDS)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS scans (
@@ -87,6 +87,7 @@ def init_db():
             with db() as c:
                 c.execute(SCHEMA)
                 c.execute(feeds.SCHEMA)
+                c.execute(status.SCHEMA)
             return
         except psycopg.OperationalError as e:
             last = e
@@ -130,29 +131,57 @@ def changes(c, scan):
 
 # ---------- 화면 ----------
 
+def status_view(row, now):
+    """서버 상태 한 건을 화면용으로. 보낸 적이 없으면 None."""
+    if not row:
+        return None
+    d = row["data"]
+    return {**d, "at": row["received_at"], "online": status.is_online(row["received_at"], now),
+            "ago": status.duration((now - row["received_at"]).total_seconds()),
+            "up": status.duration(d["uptime"]), "services": status.sort_services(d["services"])}
+
+
 @app.get("/")
 def home(request: Request):
+    now = datetime.now(timezone.utc)
     with db() as c:
-        latest = c.execute("SELECT DISTINCT ON (server) * FROM scans ORDER BY server, started_at DESC").fetchall()
+        scans = {s["server"]: s for s in
+                 c.execute("SELECT DISTINCT ON (server) * FROM scans ORDER BY server, started_at DESC").fetchall()}
+        states = {r["server"]: r for r in c.execute("SELECT * FROM server_status").fetchall()}
         cards = []
-        for s in latest:
-            prev, ch = changes(c, s)
-            n = c.execute("SELECT count(*) AS n FROM scans WHERE server = %s", (s["server"],)).fetchone()["n"]
-            cards.append({"scan": s, "prev": prev, "changes": ch, "scans": n, "cve": cve_summary(c, s["server"])})
-    return templates.TemplateResponse(request, "home.html", {"cards": cards})
+        for name in sorted(scans.keys() | states.keys()):
+            s = scans.get(name)
+            prev, ch = changes(c, s) if s else (None, [])
+            cards.append({"name": name, "scan": s, "prev": prev, "changes": ch, "cve": cve_summary(c, name),
+                          "st": status_view(states.get(name), now)})
+        kev = c.execute("SELECT count(DISTINCT cve) AS n FROM server_cves JOIN kev USING (cve)").fetchone()["n"]
+        kev_ready = c.execute("SELECT 1 FROM feeds WHERE name = 'kev' AND ok_at IS NOT NULL").fetchone()
+    services = [x for card in cards if card["st"] and card["st"]["online"] for x in card["st"]["services"]]
+    # 문제 있는 서버(연결 안 됨, 응답 없는 서비스)를 숨기지 않도록 켜진 서버 → 나머지 순으로만 나눈다
+    cards.sort(key=lambda x: (not (x["st"] and x["st"]["online"]), x["name"]))
+    total = {"on": sum(1 for x in cards if x["st"] and x["st"]["online"]), "servers": len(cards),
+             "ok": sum(x["ok"] for x in services), "services": len(services),
+             "bad": sum(s["counts"]["취약"] for s in scans.values()), "scanned": len(scans),
+             "kev": kev if kev_ready and any(x["cve"] for x in cards) else None}
+    return templates.TemplateResponse(request, "home.html", {"cards": cards, "total": total})
 
 
 @app.get("/servers/{server}")
 def server_page(request: Request, server: str):
+    now = datetime.now(timezone.utc)
     with db() as c:
         scans = c.execute("SELECT * FROM scans WHERE server = %s ORDER BY started_at DESC LIMIT 50", (server,)).fetchall()
-        if not scans:
-            raise HTTPException(404, "점검 기록이 없는 서버입니다")
-        prev, ch = changes(c, scans[0])
-        titles = {r["item_id"]: r["title"] for r in scan_results(c, scans[0]["id"])}
+        st = status_view(c.execute("SELECT * FROM server_status WHERE server = %s", (server,)).fetchone(), now)
+        if not scans and not st:
+            raise HTTPException(404, "기록이 없는 서버입니다")
+        prev, ch = changes(c, scans[0]) if scans else (None, [])
+        titles = {r["item_id"]: r["title"] for r in scan_results(c, scans[0]["id"])} if scans else {}
         cve = cve_summary(c, server)
+        rows = c.execute("SELECT * FROM status_history WHERE server = %s AND at > now() - interval '25 hours' ORDER BY at",
+                         (server,)).fetchall()
     return templates.TemplateResponse(request, "server.html", {
-        "server": server, "scans": scans, "latest": scans[0], "prev": prev, "changes": ch, "titles": titles, "cve": cve})
+        "server": server, "scans": scans, "latest": scans[0] if scans else None, "prev": prev, "changes": ch,
+        "titles": titles, "cve": cve, "st": st, "chart": status.chart(rows, now)})
 
 
 @app.get("/scans/{scan_id}")
@@ -237,18 +266,21 @@ def trends_page(request: Request, vendor: str = ""):
 
 # ---------- API ----------
 
-def check_token(request: Request):
+def check_token(request: Request, status_of=None):
+    """status_of 를 주면 API_TOKEN 대신 그 서버의 상태 전용 토큰만 받는다."""
     want = os.environ.get("API_TOKEN", "")
     got = request.headers.get("authorization", "")
     if len(want) < 32:
         raise HTTPException(503, "서버에 API_TOKEN 이 설정되지 않았습니다")
+    if status_of is not None:
+        want = status.status_token(want, status_of)
     if not hmac.compare_digest(got.encode(), f"Bearer {want}".encode()):
         raise HTTPException(401, "토큰이 없거나 틀립니다")
 
 
-async def upload_body(request: Request, server: str):
+async def upload_body(request: Request, server: str, status_only=False):
     """올리기 공통 검사(토큰, 서버 이름, 크기) 후 JSON 을 돌려준다."""
-    check_token(request)
+    check_token(request, server if status_only else None)
     if not server or len(server) > 64 or not set(server) <= SERVER_NAME_OK:
         raise HTTPException(400, "server 이름은 영문·숫자·-_. 64자 이하")
     try:
@@ -310,6 +342,22 @@ async def upload_scan(request: Request, server: str):
                 [(row["id"], r["item_id"], r["title"], r["category"], r["severity"], r["result"], r["reason"],
                   r["fixable"], Jsonb(r["evidence"])) for r in rows])
     return JSONResponse({"id": row["id"], "created": True, "counts": scan["counts"]}, status_code=201)
+
+
+@app.post("/api/status")
+async def upload_status(request: Request, server: str):
+    """서버가 1분마다 보내는 상태. 시각은 서버가 아니라 여기서 받은 때를 쓴다."""
+    try:
+        d = status.parse_status(await upload_body(request, server, status_only=True))
+    except status.BadStatus as e:
+        raise HTTPException(400, str(e))
+    with db() as c:
+        c.execute("INSERT INTO server_status (server, received_at, data) VALUES (%s, now(), %s) "
+                  "ON CONFLICT (server) DO UPDATE SET received_at = now(), data = EXCLUDED.data", (server, Jsonb(d)))
+        c.execute("INSERT INTO status_history (server, at, cpu, mem) VALUES (%s, now(), %s, %s) ON CONFLICT DO NOTHING",
+                  (server, d["cpu"], d["mem"]))
+        c.execute("DELETE FROM status_history WHERE server = %s AND at < now() - interval '2 days'", (server,))
+    return {"ok": True}
 
 
 @app.get("/api/servers")

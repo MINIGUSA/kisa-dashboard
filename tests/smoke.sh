@@ -91,7 +91,30 @@ echo "$page" | grep -q 'href="/servers/ci/cves"' && ok "내 서버 해당 표시
 echo "$page" | grep -q "최근 갱신 실패: timeout" && ok "갱신 실패를 화면에 표시" || bad "갱신 실패 표시"
 expect 200 "제조사 필터" "$URL/trends?vendor=V%26%3Cb%3E"
 
-echo "[6] 데이터 유지"
+echo "[6] 서버 상태"
+ST='{"os":"Test OS","uptime":90000,"cores":2,"cpu":12.5,"mem":40,"mem_total_mb":2048,"disk":95,"disk_total_gb":40,"disk_mount":"/","services":[{"kind":"web","name":"app","port":8080,"ok":false},{"kind":"db","name":"db","port":null,"ok":true}]}'
+tok() { $DOCKER exec ci python -c "import os,sys; from app.status import status_token; print(status_token(os.environ['API_TOKEN'], sys.argv[1]))" "$1"; }
+S="Authorization: Bearer $(tok ci)"
+expect 401 "토큰 없이 상태 올리기 거부" -X POST "$URL/api/status?server=ci" -d "$ST"
+expect 401 "다른 서버의 상태 토큰 거부" -X POST "$URL/api/status?server=ci" -H "Authorization: Bearer $(tok other)" -d "$ST"
+expect 401 "상태 토큰으로 점검 결과 올리기 거부" -X POST "$URL/api/scans?server=ci" -H "$S" --data-binary @tests/fixtures/scan1.json
+expect 200 "상태 올리기" -X POST "$URL/api/status?server=ci" -H "$S" -d "$ST"
+expect 200 "같은 서버 상태 다시 올리기" -X POST "$URL/api/status?server=ci" -H "$S" -d "$ST"
+expect 400 "틀린 상태 거부" -X POST "$URL/api/status?server=ci" -H "$S" -d '{"cpu":200}'
+expect 200 "점검한 적 없는 서버의 상태" -X POST "$URL/api/status?server=only" -H "Authorization: Bearer $(tok only)" -d "$ST"
+expect 200 "점검한 적 없는 서버 화면" $URL/servers/only
+page=$(curl -s -m 10 $URL/)
+echo "$page" | grep -q "응답 없음" && echo "$page" | grep -q "켜짐" && ok "첫 화면에 서버 상태 표시" || bad "서버 상태 표시"
+curl -s -m 10 $URL/servers/ci | grep -q "최근 24시간" && ok "서버 화면에 사용률 그래프" || bad "사용률 그래프"
+$DOCKER exec -i ci python - <<'PY' && ok "시각을 4분 전으로 바꿈" || bad "시각 바꾸기"
+from app.main import db
+with db() as c:
+    c.execute("UPDATE server_status SET received_at = now() - interval '4 minutes'")
+PY
+page=$(curl -s -m 10 $URL/)
+echo "$page" | grep -q "연결 안 됨" && ! echo "$page" | grep -q ">켜짐<" && ok "3분 넘게 소식이 없으면 연결 안 됨" || bad "연결 안 됨 표시"
+
+echo "[7] 데이터 유지"
 $C restart web >/dev/null 2>&1; for i in $(seq 1 30); do [ "$(code $URL/healthz)" = 200 ] && break; sleep 2; done
 curl -s -m 10 $URL/api/servers | grep -q '"server":"ci"' && ok "웹 재시작 후에도 기록 유지" || bad "기록이 사라짐"
 

@@ -1,0 +1,29 @@
+[Unit]
+Description=Send server status to KISA dashboard
+After=network-online.target
+# 손으로 여러 번 실행해도 막히지 않게 한다
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/kisa-status
+# 주소·서버 이름·상태 전용 토큰 (root 만 읽을 수 있음)
+EnvironmentFile=/etc/kisa-status.conf
+TimeoutStartSec=50
+# 1분마다 시작·끝 기록이 쌓이지 않게 경고부터만 남긴다
+LogLevelMax=warning
+SyslogLevel=warning
+# 읽기만 한다: 쓸 수 있는 곳은 /var/lib/kisa-status 하나
+StateDirectory=kisa-status
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# 다른 계정의 프로그램 이름을 읽는 데 필요한 권한만 남긴다
+CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH

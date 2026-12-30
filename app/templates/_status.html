@@ -1,0 +1,16 @@
+{% macro bar(label, value, note="") %}
+<div class="res"{% if note %} title="{{ note }}"{% endif %}><span>{{ label }}</span>
+<svg class="track" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="rail" width="100" height="6"/><rect class="{{ 'full' if value >= 90 else ('high' if value >= 80 else 'fill') }}" width="{{ value }}" height="6"/></svg>
+<b>{{ value|round|int }}%</b></div>
+{% endmacro %}
+{% macro resources(st) %}
+{{ bar("CPU", st.cpu, st.cores ~ "코어, 최근 1분 평균") }}
+{{ bar("메모리", st.mem, "전체 %.1f GB"|format(st.mem_total_mb / 1024)) }}
+{{ bar("디스크", st.disk, st.disk_mount ~ " (전체 " ~ st.disk_total_gb ~ " GB)") }}
+{% endmacro %}
+{% macro service(s) %}<span class="pill {{ 'r-2' if not s.ok else ('r-4' if s.kind in ('ssh', 'other') else 'r-1') }}" title="{{ s.name }}">{{ KINDS[s.kind] }}{% if s.port %} {{ s.port }}{% endif %}{% if not s.ok %} <b>응답 없음</b>{% elif s.kind not in ("ssh", "other") %} 정상{% endif %}</span>{% endmacro %}
+{% macro state(st) %}
+{% if not st %}<span class="pill r-4">상태 수집 안 함</span>
+{% elif st.online %}<span class="pill r-1">켜짐</span>
+{% else %}<span class="pill r-3">연결 안 됨</span>{% endif %}
+{% endmacro %}

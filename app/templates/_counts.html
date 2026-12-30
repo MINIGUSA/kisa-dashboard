@@ -6,5 +6,9 @@
 {% endfor %}
 </div>
 {% endmacro %}
+{# 첫 화면용: 양호·취약·수동확인만, 오류는 있을 때만 #}
+{% macro brief_counts(c, scan_id) %}
+<div class="counts">{% for r in RESULTS %}{% if r in ("양호", "취약", "수동확인") or (r == "오류" and c[r]) %}<a class="pill r-{{ loop.index }}" href="/scans/{{ scan_id }}?result={{ r }}">{{ r }} <b>{{ c[r] }}</b></a>{% endif %}{% endfor %}</div>
+{% endmacro %}
 {% macro badge(r) %}<span class="pill r-{{ RESULTS.index(r) + 1 }}">{{ r }}</span>{% endmacro %}
 {% macro when(t) %}{{ t.astimezone().strftime("%Y-%m-%d %H:%M") if t else "-" }}{% endmacro %}

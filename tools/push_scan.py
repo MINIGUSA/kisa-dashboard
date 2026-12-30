@@ -60,19 +60,27 @@ def parse_dnf(text):
     return sorted(out.values(), key=lambda c: c["id"])
 
 
-def collect_cves(server, repo):
-    """서버에서 아직 설치하지 않은 보안 패치의 CVE 를 읽는다. 접속 정보는 점검 도구의 ops/servers.csv 를 쓴다."""
+def ssh_base(port="22"):
+    return [r"C:\Windows\System32\OpenSSH\ssh.exe" if os.name == "nt" else "ssh",
+            "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-p", port]
+
+
+def ssh_command(server, repo):
+    """점검 도구의 ops/servers.csv 로 (ssh 명령, sudo 앞부분)을 만든다."""
     with open(os.path.join(repo, "ops", "servers.csv"), encoding="utf-8-sig", newline="") as f:
         s = next((r for r in csv.DictReader(f) if r["name"] == server), None)
     if not s:
         raise ValueError(f"ops/servers.csv 에 {server} 가 없습니다")
-    ssh = r"C:\Windows\System32\OpenSSH\ssh.exe" if os.name == "nt" else "ssh"
-    cmd = [ssh, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-p", s.get("port") or "22"]
+    cmd = ssh_base(s.get("port") or "22")
     if s.get("key"):
         cmd += ["-i", s["key"]]
-    sudo = "sudo -n " if s.get("sudo") == "nopasswd" else ""
-    cmd += [f"{s['user']}@{s['host']}",
-            "command -v dnf >/dev/null || { echo 'dnf 가 없는 서버입니다' >&2; exit 3; }; "
+    return cmd + [f"{s['user']}@{s['host']}"], "sudo -n " if s.get("sudo") == "nopasswd" else ""
+
+
+def collect_cves(server, repo):
+    """서버에서 아직 설치하지 않은 보안 패치의 CVE 를 읽는다."""
+    cmd, sudo = ssh_command(server, repo)
+    cmd += ["command -v dnf >/dev/null || { echo 'dnf 가 없는 서버입니다' >&2; exit 3; }; "
             f"LC_ALL=C {sudo}dnf -q updateinfo list --security --with-cve && echo {DONE}"]
     r = subprocess.run(cmd, capture_output=True, timeout=180, stdin=subprocess.DEVNULL)
     if r.returncode != 0:

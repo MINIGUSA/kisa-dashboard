@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/MINIGUSA/kisa-dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/MINIGUSA/kisa-dashboard/actions/workflows/ci.yml)
 
-서버 취약점 점검 도구 [kisa-unix](https://github.com/MINIGUSA/kisa-unix)(KISA 2026 상세가이드 Unix U-01~U-67)의 결과(JSON)를 받아 저장하고, 서버별 현황과 직전 점검 대비 변화를 웹으로 보여 주는 서비스입니다. 컨테이너 2개(웹 + DB)로 구성했습니다.
+서버 취약점 점검 도구 [kisa-unix](https://github.com/MINIGUSA/kisa-unix)(KISA 2026 상세가이드 Unix U-01~U-67)의 결과(JSON)와 서버 상태(CPU·메모리·디스크·실행 중인 서비스)를 받아, 서버별 현황을 한 화면에서 보여 주는 서비스입니다. 컨테이너 2개(웹 + DB)로 구성했습니다.
 
 기능보다 **운영 과정**을 연습하려고 만든 개인 프로젝트입니다. 코드를 올리면 시험 → 보안 검사 → 이미지 게시 → 서버 자동 배포 → 실패 시 되돌리기까지 사람 손 없이 진행됩니다. 개인 실습 VM(Rocky Linux 9) 1대에서 운영하고 있습니다.
 
@@ -10,15 +10,15 @@
 |---|---|
 | 웹 | FastAPI + Jinja2, PostgreSQL 17. 올리기 API 는 토큰 인증 |
 | 컨테이너 | 2단계 빌드, root 아닌 사용자, 읽기 전용 파일시스템, capability 전부 제거 |
-| CI | 단위 시험 → 이미지 빌드·통합 시험(30가지) → Trivy 보안 검사. 매주 월요일에도 실행 |
+| CI | 단위 시험 → 이미지 빌드·통합 시험(42가지) → Trivy 보안 검사. 매주 월요일에도 실행 |
 | CD | 통과한 이미지만 GHCR 에 게시 → 서버가 5분마다 확인해 교체, 비정상이면 이전 이미지로 복귀 |
 | 공급망 | 외부 액션과 Trivy 를 커밋 해시·다이제스트로 고정, 패키지 버전 고정 |
 
 ## 화면
 
-서버 목록: 서버별 최근 판정 수와 직전 점검 대비 변화
+서버 현황: 켜짐 여부, 자원 사용률, 실행 중인 서비스, 최근 점검 결과. 30초마다 새로 고칩니다
 
-![서버 목록](docs/img/home.png)
+![서버 현황](docs/img/home.png)
 
 점검 상세: 판정별 필터, 항목마다 판정 사유와 근거(실행한 명령·출력)
 
@@ -28,13 +28,18 @@
 
 ```
 점검 도구(PC) ──scan JSON──▶ web (FastAPI, 8081) ──▶ db (PostgreSQL, 외부 비공개)
-                 API 토큰                              볼륨 db_data
+                 API 토큰                  ▲           볼륨 db_data
+각 서버(systemd 타이머, 1분) ──상태 JSON────┘
+                 서버별 상태 전용 토큰
 ```
 
 | 파일 | 내용 |
 |---|---|
-| `app/main.py` | 웹 화면(`/`, `/servers/<이름>`, `/scans/<번호>`, `/servers/<이름>/cves`, `/trends`)과 API(`POST /api/scans`, `POST /api/cves`, `GET /api/servers`, `/healthz`) |
+| `app/main.py` | 웹 화면(`/`, `/servers/<이름>`, `/scans/<번호>`, `/servers/<이름>/cves`, `/trends`)과 API(`POST /api/scans`, `POST /api/cves`, `POST /api/status`, `GET /api/servers`, `/healthz`) |
 | `app/cve.py`, `app/feeds.py` | CVE 검증·계산(순수 함수), 공개 취약점 데이터 자동 갱신 |
+| `app/status.py` | 서버 상태 검증, 상태 전용 토큰, 그래프 계산. DB 와 무관한 순수 함수 |
+| `agent/` | 서버에서 상태를 읽어 보내는 bash 스크립트와 systemd 타이머. 추가로 설치하는 패키지 없음 |
+| `tools/` | PC 에서 쓰는 도구: 점검 결과·CVE 올리기(`push_scan.py`), 상태 전송 설치(`install_status.py`) |
 | `app/ingest.py` | 점검 결과 JSON 검증·변환, 두 점검 비교. DB 와 무관한 순수 함수 |
 | `tests/` | 단위 시험(`test_*.py`), 통합 시험(`smoke.sh`), 보안 검사(`scan.sh`) |
 | `Dockerfile` | 웹 이미지. root 가 아닌 사용자(uid 10001), healthcheck 포함 |
@@ -65,6 +70,22 @@ curl -X POST "http://<서버>:8081/api/scans?server=<이름>" \
      -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
      --data-binary @scan.json          # kisa-unix 의 점검 결과 JSON
 ```
+
+## 서버 상태 보내기 (v0.4.0 부터)
+
+```bash
+python tools/install_status.py <서버>            # 설치. 1분마다 상태를 보낸다
+python tools/install_status.py <서버> --remove   # 지우기
+ssh <서버> sudo /usr/local/bin/kisa-status --print              # 보내지 않고 내용만 보기
+```
+
+- **서버가 보내는 방식(push)** 이다. 대시보드가 서버에 접속하지 않으므로 SSH 키를 대시보드에 둘 필요가 없다.
+- **토큰은 서버마다 다르다.** `HMAC-SHA256(API_TOKEN, "status:<서버>")` 로 만들며, 그 서버의 상태만 올릴 수 있다. 서버 한 대가 뚫려도 점검 결과나 다른 서버의 상태를 꾸며 낼 수 없다.
+- 웹은 실제로 요청해 보고 정상 여부를 판단한다. 정상이던 서비스가 사라지면 24시간 동안 "응답 없음"으로 표시한다.
+- 3분 동안 소식이 없으면 "연결 안 됨". 상태를 보낸 적이 없는 서버와 구별한다.
+- 보내는 프로그램은 root 로 실행되지만 systemd 로 쓰기 위치와 권한을 제한했다.
+
+설계와 다른 방법과의 비교: [docs/server-status.md](docs/server-status.md)
 
 ## 배포: 자동 (v0.2.0 부터)
 
@@ -101,7 +122,7 @@ sudo systemctl start kisa-dashboard-deploy.service    # 5분을 기다리지 않
 
 ```bash
 python -m unittest discover -s tests            # 단위 시험 (PC 에서 바로)
-DOCKER="sudo docker" bash tests/smoke.sh         # 통합 시험 (Docker 가 있는 곳). 이미지를 빌드하고 웹+DB 를 실제로 띄워 30가지를 확인
+DOCKER="sudo docker" bash tests/smoke.sh         # 통합 시험 (Docker 가 있는 곳). 이미지를 빌드하고 웹+DB 를 실제로 띄워 42가지를 확인
 ```
 
 ```bash
@@ -131,6 +152,8 @@ DOCKER="sudo docker" bash tests/scan.sh localhost:5000/kisa-dashboard:0.1.1    #
 
 - 개인 실습 VM 1대에서만 운영했습니다. 컨테이너가 하나라 배포 중 수 초 동안 멈춥니다(무중단 아님).
 - 조회 화면에 로그인이 없고 HTTPS 가 아닙니다. 내부망에서만 씁니다.
+- 알림이 없습니다. 서비스가 멈춰도 화면을 봐야 알 수 있습니다.
+- 상태 전송이 HTTP 라 같은 네트워크에서 토큰을 엿볼 수 있습니다. 그래서 상태 전용 토큰으로 권한을 줄였습니다.
 - 기반 이미지(debian)에 수정판이 없는 취약점이 남아 있습니다. 더 작은 기반 이미지로 바꿔 비교할 예정입니다.
 - DB 백업·복구 절차는 아직 자동화하지 않았습니다.
 

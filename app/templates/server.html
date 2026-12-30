@@ -1,10 +1,39 @@
-{% extends "base.html" %}{% from "_counts.html" import counts, badge, when %}{% from "_cve.html" import brief with context %}
+{% extends "base.html" %}{% from "_counts.html" import counts, badge, when %}{% from "_cve.html" import brief with context %}{% from "_status.html" import resources, service, state with context %}
 {% block title %}{{ server }} — KISA 점검 현황{% endblock %}
 {% block body %}
 <p class="crumb"><a href="/">서버</a> / {{ server }}</p>
-<h1>{{ server }}</h1>
-<p class="meta">{{ latest.host }} · {{ latest.os }} · 도구 {{ latest.tool_version }}</p>
+<div class="head"><h1>{{ server }}</h1>{{ state(st) }}</div>
+<p class="meta">{% if st and st.online %}{{ st.os }} · {{ st.up }}째 켜져 있음 · {{ st.ago }} 전 확인{% elif st %}{{ st.os }} · 마지막 확인 {{ when(st.at) }} ({{ st.ago }} 전){% endif %}
+{% if latest %}{% if st %}<br>{% endif %}점검 기록: {{ latest.host }} · {{ latest.os }} · 도구 {{ latest.tool_version }}{% endif %}</p>
 
+{% if st %}
+{% if st.online %}
+<div class="cols panel">
+  <div><h3>자원</h3>{{ resources(st) }}</div>
+  <div><h3>서비스</h3>
+  <table class="plain">{% for x in st.services %}<tr><td>{{ service(x) }}</td><td class="meta">{{ x.name }}</td></tr>{% else %}<tr><td class="empty">밖으로 열린 서비스가 없습니다.</td></tr>{% endfor %}</table></div>
+</div>
+{% endif %}
+<h2>최근 24시간 <small>10분 평균</small></h2>
+{% if chart.points %}
+<figure class="usage">
+<p class="legend"><span><svg width="18" height="4" aria-hidden="true"><rect class="k-cpu" width="18" height="4"/></svg> CPU</span> <span><svg width="18" height="4" aria-hidden="true"><rect class="k-mem" width="18" height="4"/></svg> 메모리</span></p>
+<svg class="chart" viewBox="0 0 800 210" role="img" aria-label="최근 24시간 CPU 와 메모리 사용률. 아래 표에 같은 값이 있습니다.">
+{% for y in (0, 50, 100) %}<line class="axis" x1="44" x2="764" y1="{{ 180 - y * 1.6 }}" y2="{{ 180 - y * 1.6 }}"/><text x="22" y="{{ 184 - y * 1.6 }}">{{ y }}%</text>{% endfor %}
+{% for t in chart.ticks %}<text x="{{ 44 + t.x * 5 }}" y="202">{{ t.at.astimezone().strftime("%H:%M") }}</text>{% endfor %}
+{% for key in ("mem", "cpu") %}{% for seg in chart.lines[key] %}
+{% if seg|length == 1 %}<circle class="d-{{ key }}" cx="{{ 46.5 + seg[0][0] * 5 }}" cy="{{ 180 - seg[0][1] * 1.6 }}" r="3"/>
+{% else %}<polyline class="l-{{ key }}" points="{% for x, v in seg %}{{ 46.5 + x * 5 }},{{ (180 - v * 1.6)|round(1) }} {% endfor %}"/>{% endif %}
+{% endfor %}{% endfor %}
+{% for p in chart.points %}<g class="pt"><rect class="hit" x="{{ 44 + p.x * 5 }}" y="20" width="5" height="160"><title>{{ p.at.astimezone().strftime("%H:%M") }}  CPU {{ p.cpu }}%, 메모리 {{ p.mem }}%</title></rect></g>{% endfor %}
+</svg>
+<details><summary>표로 보기</summary><table><tr><th>시각</th><th class="num">CPU</th><th class="num">메모리</th></tr>{% for p in chart.points|reverse %}<tr><td>{{ p.at.astimezone().strftime("%m-%d %H:%M") }}</td><td class="num">{{ p.cpu }}%</td><td class="num">{{ p.mem }}%</td></tr>{% endfor %}</table></details>
+</figure>
+{% else %}<p class="empty">최근 24시간 동안 받은 상태가 없습니다.</p>{% endif %}
+{% else %}<p class="empty">상태를 수집하지 않는 서버입니다. PC 에서 <code>python tools/install_status.py {{ server }}</code> 로 설치합니다.</p>
+{% endif %}
+
+{% if latest %}
 <h2>최근 점검 <small>{{ when(latest.started_at) }}</small></h2>
 {{ counts(latest.counts, latest.id) }}
 <p><a href="/scans/{{ latest.id }}">67개 항목 전체 보기 →</a></p>
@@ -21,10 +50,15 @@
 </table>
 {% endif %}
 
+{% else %}
+<h2>취약점 점검</h2><p class="empty">아직 점검하지 않았습니다. <code>python tools/push_scan.py {{ server }} --run</code></p>
+{% endif %}
+
 <h2>패치하지 않은 CVE</h2>
 {% if cve %}<p>{{ brief(cve) }} <small>({{ when(cve.collected_at) }} 수집)</small></p><p><a href="/servers/{{ server }}/cves">CVE 목록 보기 →</a></p>
 {% else %}<p class="empty">아직 수집하지 않았습니다. <code>push_scan.py {{ server }} --run</code> 이 함께 수집합니다.</p>{% endif %}
 
+{% if scans %}
 <h2>점검 이력</h2>
 <table>
 <tr><th>점검 시각</th>{% for r in RESULTS %}<th class="num">{{ r }}</th>{% endfor %}<th></th></tr>
@@ -32,4 +66,5 @@
 <tr><td>{{ when(s.started_at) }}</td>{% for r in RESULTS %}<td class="num">{{ s.counts[r] }}</td>{% endfor %}<td><a href="/scans/{{ s.id }}">보기</a></td></tr>
 {% endfor %}
 </table>
+{% endif %}
 {% endblock %}

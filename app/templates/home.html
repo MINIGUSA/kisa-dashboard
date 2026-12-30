@@ -1,20 +1,34 @@
-{% extends "base.html" %}{% from "_counts.html" import counts, badge, when %}{% from "_cve.html" import brief with context %}
+{% extends "base.html" %}{% from "_counts.html" import brief_counts, when %}{% from "_cve.html" import brief with context %}{% from "_status.html" import resources, service, state with context %}
+{% block head %}<meta http-equiv="refresh" content="30">{% endblock %}
 {% block body %}
-<h1>점검 대상 서버</h1>
+<h1>서버 현황</h1>
 {% if not cards %}
-<p class="empty">아직 올라온 점검 결과가 없습니다. PC 에서 <code>python tools/push_scan.py</code> 로 올리세요.</p>
-{% endif %}
-<div class="cards">
-{% for card in cards %}{% set s = card.scan %}
-  <a class="card" href="/servers/{{ s.server }}">
-    <h2>{{ s.server }}</h2>
-    <p class="meta">{{ s.os }} · 점검 {{ card.scans }}회 · 최근 {{ when(s.started_at) }}</p>
-    {{ counts(s.counts) }}
-    {% if card.prev %}
-      <p class="meta">직전 대비 {% if card.changes %}<b>{{ card.changes|length }}개 항목 변화</b>{% else %}변화 없음{% endif %}</p>
-    {% else %}<p class="meta">첫 점검</p>{% endif %}
-    {% if card.cve %}<p class="meta">{{ brief(card.cve) }}</p>{% endif %}
-  </a>
-{% endfor %}
+<p class="empty">아직 올라온 결과가 없습니다. PC 에서 <code>python tools/push_scan.py</code> 로 점검 결과를 올리거나 <code>python tools/install_status.py</code> 로 상태 전송을 설치하세요.</p>
+{% else %}
+<div class="tiles">
+  <div class="tile"><span>켜진 서버</span><b>{{ total.on }} / {{ total.servers }}</b></div>
+  <div class="tile"><span>정상 서비스</span><b{% if total.ok < total.services %} class="bad"{% endif %}>{% if total.services %}{{ total.ok }} / {{ total.services }}{% else %}-{% endif %}</b></div>
+  <div class="tile"><span>취약 항목 (최근 점검, 서버 {{ total.scanned }}대)</span><b>{% if total.scanned %}{{ total.bad }}{% else %}-{% endif %}</b></div>
+  <div class="tile"><span>먼저 볼 CVE (실제 공격에 쓰임)</span><b{% if total.kev %} class="bad"{% endif %}>{% if total.kev is none %}-{% else %}{{ total.kev }}{% endif %}</b></div>
 </div>
+{% for card in cards %}{% set s = card.scan %}{% set st = card.st %}
+<section class="server">
+  <div class="head"><h2><a href="/servers/{{ card.name }}">{{ card.name }}</a></h2>{{ state(st) }}
+    <span class="meta">{% if st and st.online %}{{ st.os }} · {{ st.up }}째 켜져 있음 · {{ st.ago }} 전 확인
+    {% elif st %}마지막 확인 {{ when(st.at) }} ({{ st.ago }} 전) · 꺼져 있거나 네트워크가 끊김
+    {% else %}{{ s.os }}{% endif %}</span></div>
+  <div class="cols">
+    {% if st and st.online %}
+    <div><h3>자원</h3>{{ resources(st) }}</div>
+    <div><h3>서비스</h3>{% for x in st.services %}{{ service(x) }} {% else %}<p class="empty">밖으로 열린 서비스가 없습니다.</p>{% endfor %}</div>
+    {% endif %}
+    <div><h3>취약점 점검{% if s %} <small>{{ when(s.started_at) }}</small>{% endif %}</h3>
+    {% if s %}{{ brief_counts(s.counts, s.id) }}
+      <p class="meta">{% if card.prev %}{% if card.changes %}직전 대비 {{ card.changes|length }}개 항목 변화{% else %}직전과 같음{% endif %}{% else %}첫 점검{% endif %}</p>
+    {% else %}<p class="empty">아직 점검하지 않았습니다.</p>{% endif %}
+    {% if card.cve %}<p class="meta"><a href="/servers/{{ card.name }}/cves">{{ brief(card.cve) }}</a></p>{% endif %}</div>
+  </div>
+</section>
+{% endfor %}
+{% endif %}
 {% endblock %}
